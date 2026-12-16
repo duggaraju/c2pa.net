@@ -140,6 +140,54 @@ public class UtilsTests
         Assert.Equal(expected, Utils.ToUtf8CString(value));
     }
 
+    [Fact]
+    public void JsonSerializerOptions_ShouldReturnIndependentMutableInstances()
+    {
+        var obj = new TestObject { Name = "Test", Value = 42 };
+        var expected = obj.ToJson();
+
+        var options = JsonExtensions.JsonSerializerOptions();
+        Assert.False(options.IsReadOnly);
+        Assert.NotSame(options, JsonExtensions.JsonSerializerOptions());
+        options.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+        options.Converters.Clear();
+
+        Assert.Equal(expected, obj.ToJson());
+        Assert.Equal("Test", expected.FromJson<TestObject>().Name);
+    }
+
+    [Fact]
+    public void ToJson_ShouldHonorIndentationOnEveryCall()
+    {
+        var obj = new TestObject { Name = "Test", Value = 42 };
+        const string compact = """{"name":"Test","value":42}""";
+
+        Assert.Equal(compact, obj.ToJson(indented: false));
+        Assert.Equal("{\n  \"name\": \"Test\",\n  \"value\": 42\n}", obj.ToJson());
+        Assert.Equal(compact, obj.ToJson(indented: false));
+    }
+
+    [Fact]
+    public void FromJson_ShouldRejectUnmappedMembers()
+    {
+        Assert.Throws<JsonException>(() => """{"name":"Test","value":42,"extra":true}""".FromJson<TestObject>());
+    }
+
+    [Fact]
+    public void FromJson_ShouldReuseSerializerMetadata()
+    {
+        const string json = """{"manifests":{}}""";
+        _ = json.FromJson<ManifestStore>();
+
+        const int calls = 10;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < calls; i++)
+            _ = json.FromJson<ManifestStore>();
+        var perCall = (GC.GetAllocatedBytesForCurrentThread() - before) / calls;
+
+        Assert.True(perCall < 16 * 1024, $"FromJson allocated {perCall:N0} bytes per call, so serializer metadata is being rebuilt.");
+    }
+
     private class TestObject
     {
         public string Name { get; set; } = string.Empty;
