@@ -32,6 +32,11 @@
       <Link>certs\%(Filename)%(Extension)</Link>
       <Visible>false</Visible>
     </Content>
+    <Content Include="..\c2pa-rs\sdk\tests\fixtures\certs\trust\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>certs\trust\%(Filename)%(Extension)</Link>
+      <Visible>false</Visible>
+    </Content>
   </ItemGroup>
 
 </Project>
