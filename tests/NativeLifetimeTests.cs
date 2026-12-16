@@ -68,13 +68,7 @@ public class NativeLifetimeTests
     public void ContextDisposedFirst_CallbacksStayAliveUntilLastReaderOrBuilderIsDisposed()
     {
         var progressCalls = 0;
-        using var contextBuilder = new ContextBuilder();
-        contextBuilder.SetProgressCallback((_, _, _) =>
-        {
-            Interlocked.Increment(ref progressCalls);
-            return 1;
-        });
-        var context = contextBuilder.Build();
+        var context = new Context();
         var handles = GetContextHandles(context);
         var reader = new Reader(context);
         var builder = new Builder(context);
@@ -83,8 +77,8 @@ public class NativeLifetimeTests
         context.Dispose();
 
         Assert.NotEmpty(handles);
-        reader.WithFile(Fixture("C.jpg"));
-        Assert.True(Volatile.Read(ref progressCalls) > 0);
+        reader.WithFile(Fixture("C.jpg"), progress: new SyncProgress<OperationProgress>(_ => progressCalls++));
+        Assert.True(progressCalls > 0);
 
         reader.Dispose();
         reader.Dispose();
@@ -99,9 +93,7 @@ public class NativeLifetimeTests
     [Fact]
     public void ReaderInitializationFailure_ReleasesContextLeaseOnce()
     {
-        using var contextBuilder = new ContextBuilder();
-        contextBuilder.SetProgressCallback((_, _, _) => 1);
-        var context = contextBuilder.Build();
+        var context = new Context();
         var handles = GetContextHandles(context);
         var reader = new Reader(context);
 
@@ -146,32 +138,33 @@ public class NativeLifetimeTests
     }
 
     [Fact]
-    public void ProgressCallbackThrows_CancelsOperationAndSurfacesOriginalException()
+    public void ProgressReporterThrows_StopsOperationAndSurfacesOriginalException()
     {
         var thrown = new InvalidOperationException("progress callback failed");
-        using var contextBuilder = new ContextBuilder();
-        contextBuilder.SetProgressCallback((_, _, _) => throw thrown);
-        using var context = contextBuilder.Build();
+        using var context = new Context();
         using var reader = new Reader(context);
 
-        var exception = Assert.Throws<C2paException>(() => reader.WithFile(Fixture("C.jpg")));
+        var exception = Assert.Throws<C2paException>(() =>
+            reader.WithFile(Fixture("C.jpg"), progress: new SyncProgress<OperationProgress>(_ => throw thrown)));
 
         Assert.Same(thrown, exception.InnerException);
         Assert.Contains("operation cancelled", exception.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public void ProgressCallbackThrowsWhileHashing_FailsReadInsteadOfReportingMismatch()
+    public void ProgressReporterThrowsWhileHashing_FailsReadInsteadOfReportingMismatch()
     {
         // The native SDK records a failure while hashing as a data-hash mismatch and reports success.
         var thrown = new InvalidOperationException("progress callback failed while hashing");
-        using var contextBuilder = new ContextBuilder();
-        contextBuilder.SetProgressCallback((phase, _, _) =>
-            phase == C2paProgressPhase.VerifyingAssetHash ? throw thrown : 1);
-        using var context = contextBuilder.Build();
+        using var context = new Context();
         using var reader = new Reader(context);
+        var progress = new SyncProgress<OperationProgress>(report =>
+        {
+            if (report.Phase == C2paProgressPhase.VerifyingAssetHash)
+                throw thrown;
+        });
 
-        var exception = Assert.Throws<C2paException>(() => reader.WithFile(Fixture("C.jpg")));
+        var exception = Assert.Throws<C2paException>(() => reader.WithFile(Fixture("C.jpg"), progress: progress));
 
         Assert.Same(thrown, exception.InnerException);
         Assert.Throws<ObjectDisposedException>(() => reader.Json);
@@ -181,17 +174,12 @@ public class NativeLifetimeTests
     public void StreamReadThrowsWhileHashing_FailsReadInsteadOfReportingMismatch()
     {
         var hashing = false;
-        using var contextBuilder = new ContextBuilder();
-        contextBuilder.SetProgressCallback((phase, _, _) =>
-        {
-            hashing |= phase == C2paProgressPhase.VerifyingAssetHash;
-            return 1;
-        });
-        using var context = contextBuilder.Build();
+        var progress = new SyncProgress<OperationProgress>(report => hashing |= report.Phase == C2paProgressPhase.VerifyingAssetHash);
+        using var context = new Context();
         using var reader = new Reader(context);
         using var stream = new FaultingStream(File.ReadAllBytes(Fixture("C.jpg")), FaultingStream.Operation.Read, () => hashing);
 
-        var exception = Assert.Throws<C2paException>(() => reader.WithStream(stream, "image/jpeg"));
+        var exception = Assert.Throws<C2paException>(() => reader.WithStream(stream, "image/jpeg", progress));
 
         Assert.True(hashing);
         Assert.Same(stream.Thrown, exception.InnerException);
@@ -202,18 +190,13 @@ public class NativeLifetimeTests
     public void IngredientReadThrowsWhileHashing_ReleasesBuilderInsteadOfKeepingIngredient()
     {
         var hashing = false;
-        using var contextBuilder = new ContextBuilder();
-        contextBuilder.SetProgressCallback((phase, _, _) =>
-        {
-            hashing |= phase == C2paProgressPhase.VerifyingAssetHash;
-            return 1;
-        });
-        using var context = contextBuilder.Build();
+        var progress = new SyncProgress<OperationProgress>(report => hashing |= report.Phase == C2paProgressPhase.VerifyingAssetHash);
+        using var context = new Context();
         using var builder = CreateBuilder(context);
         using var ingredient = new FaultingStream(File.ReadAllBytes(Fixture("C.jpg")), FaultingStream.Operation.Read, () => hashing);
 
         var exception = Assert.Throws<C2paException>(() =>
-            builder.AddIngredient("{\"title\":\"C.jpg\",\"relationship\":\"componentOf\"}", "image/jpeg", ingredient));
+            builder.AddIngredient("{\"title\":\"C.jpg\",\"relationship\":\"componentOf\"}", "image/jpeg", ingredient, progress));
 
         Assert.True(hashing);
         Assert.Same(ingredient.Thrown, exception.InnerException);

@@ -79,18 +79,32 @@ public readonly record struct SigningOptions
     public ICredentialHolder? CredentialHolder { get; init; }
 }
 
+/// <summary>
+/// A signer backed by a <see cref="Task"/>-based signing API, such as a remote key service.
+/// </summary>
+/// <remarks>
+/// The native SDK signs synchronously, so this is a blocking bridge, not asynchronous signing. The default
+/// <see cref="ICallbackSigner.Sign"/> implementation starts <see cref="SignAsync"/> on the thread pool and blocks the
+/// signing thread until the task completes. Starting it on the thread pool means an <see langword="await"/> inside
+/// <see cref="SignAsync"/> doesn't deadlock on a captured <see cref="SynchronizationContext"/>.
+/// </remarks>
 public interface IAsyncSigner : ICallbackSigner
 {
-    Task<ReadOnlyMemory<byte>> SignAsync(ReadOnlyMemory<byte> data);
+    /// <summary>Signs <paramref name="data"/> and returns the signature.</summary>
+    /// <param name="data">The bytes to sign. They are valid only until the returned task completes.</param>
+    /// <param name="cancellationToken">The cancellation token of the signing operation.</param>
+    Task<ReadOnlyMemory<byte>> SignAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken);
 
     int ICallbackSigner.Sign(ReadOnlySpan<byte> data, Span<byte> hash)
     {
+        var cancellationToken = Operation.CurrentToken;
         var pool = ArrayPool<byte>.Shared;
         var rented = pool.Rent(data.Length);
         try
         {
             data.CopyTo(rented);
-            var output = SignAsync(rented.AsMemory(0, data.Length)).GetAwaiter().GetResult();
+            var input = rented.AsMemory(0, data.Length);
+            var output = Task.Run(() => SignAsync(input, cancellationToken)).GetAwaiter().GetResult();
             output.Span.CopyTo(hash);
             return output.Length;
         }

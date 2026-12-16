@@ -26,6 +26,22 @@ public sealed partial class Reader : IDisposable
     public Reader(Context context)
     {
         ArgumentNullException.ThrowIfNull((object)context, nameof(context));
+        Initialize(context);
+    }
+
+    /// <summary>
+    /// Creates a new <see cref="Reader"/> with its own default context.
+    /// Use <see cref="Reader(Context)"/> to share settings, a resolver or cancellation between readers.
+    /// </summary>
+    public Reader()
+    {
+        // The reader keeps its own lease on the context and the native reader keeps the native context alive.
+        using var context = new Context();
+        Initialize(context);
+    }
+
+    private void Initialize(Context context)
+    {
         context.AcquireLease();
         try
         {
@@ -48,19 +64,12 @@ public sealed partial class Reader : IDisposable
         this.context = context;
     }
 
-    /// <summary>
-    /// Creates a new bare <see cref="Reader"/> with default context and settings.
-    /// Use <see cref="Reader(Context)"/> to construct a reader bound to an
-    /// explicit <see cref="Context"/>.
-    /// </summary>
-    public Reader()
+    private ContextState State
     {
-        unsafe
+        get
         {
-            var reader = C2paBindings.reader_new();
-            if (reader == null)
-                C2pa.CheckError();
-            handle = reader;
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+            return context!.State;
         }
     }
 
@@ -95,16 +104,32 @@ public sealed partial class Reader : IDisposable
     /// the main asset stream and a fragment stream. Used for fragmented MP4
     /// where manifests are stored in separate fragments.
     /// </summary>
-    public Reader WithFragment(Stream stream, Stream fragment, string format)
+    /// <param name="stream">The main asset stream.</param>
+    /// <param name="fragment">The fragment stream.</param>
+    /// <param name="format">The MIME type or extension of the asset.</param>
+    /// <param name="progress">Receives progress reports on the calling thread while the asset is read.</param>
+    /// <param name="cancellationToken">Cancels reading.</param>
+    /// <exception cref="OperationCanceledException">
+    /// Reading was canceled. The reader is disposed unless cancellation was requested before reading started.
+    /// </exception>
+    public Reader WithFragment(Stream stream, Stream fragment, string format, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
     {
-        unsafe
+        using var operation = Operation.Begin(State, progress, cancellationToken);
+        try
         {
-            using var c2paStream = new StreamAdapter(stream);
-            using var fragmentStream = new StreamAdapter(fragment);
-            fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+            unsafe
             {
-                Configure(C2paBindings.reader_with_fragment(Handle, (sbyte*)formatBytes, c2paStream, fragmentStream));
+                using var c2paStream = new StreamAdapter(stream);
+                using var fragmentStream = new StreamAdapter(fragment);
+                fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+                {
+                    Configure(C2paBindings.reader_with_fragment(Handle, (sbyte*)formatBytes, c2paStream, fragmentStream));
+                }
             }
+        }
+        catch (C2paException ex) when (operation.TryGetCanceledException(ex, out var canceled))
+        {
+            throw canceled;
         }
         return this;
     }
@@ -112,15 +137,30 @@ public sealed partial class Reader : IDisposable
     /// <summary>
     /// Configures this reader from a stream.
     /// </summary>
-    public Reader WithStream(Stream stream, string format)
+    /// <param name="stream">The asset stream.</param>
+    /// <param name="format">The MIME type or extension of the asset.</param>
+    /// <param name="progress">Receives progress reports on the calling thread while the asset is read.</param>
+    /// <param name="cancellationToken">Cancels reading.</param>
+    /// <exception cref="OperationCanceledException">
+    /// Reading was canceled. The reader is disposed unless cancellation was requested before reading started.
+    /// </exception>
+    public Reader WithStream(Stream stream, string format, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
     {
-        unsafe
+        using var operation = Operation.Begin(State, progress, cancellationToken);
+        try
         {
-            using var c2paStream = new StreamAdapter(stream);
-            fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+            unsafe
             {
-                Configure(C2paBindings.reader_with_stream(Handle, (sbyte*)formatBytes, c2paStream));
+                using var c2paStream = new StreamAdapter(stream);
+                fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+                {
+                    Configure(C2paBindings.reader_with_stream(Handle, (sbyte*)formatBytes, c2paStream));
+                }
             }
+        }
+        catch (C2paException ex) when (operation.TryGetCanceledException(ex, out var canceled))
+        {
+            throw canceled;
         }
         return this;
     }
@@ -130,25 +170,49 @@ public sealed partial class Reader : IDisposable
     /// If <paramref name="format"/> is null, the format is inferred from the
     /// file extension.
     /// </summary>
-    public Reader WithFile(string path, string? format = null)
+    /// <param name="path">The asset path.</param>
+    /// <param name="format">The MIME type or extension of the asset, or <see langword="null"/> to use the file extension.</param>
+    /// <param name="progress">Receives progress reports on the calling thread while the asset is read.</param>
+    /// <param name="cancellationToken">Cancels reading.</param>
+    /// <exception cref="OperationCanceledException">
+    /// Reading was canceled. The reader is disposed unless cancellation was requested before reading started.
+    /// </exception>
+    public Reader WithFile(string path, string? format = null, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
     {
+        Operation.ThrowIfCanceled(State, cancellationToken);
         using var stream = File.OpenRead(path);
-        return WithStream(stream, format ?? path.GetMimeType());
+        return WithStream(stream, format ?? path.GetMimeType(), progress, cancellationToken);
     }
 
     /// <summary>
     /// Configures this reader from a stream and detached manifest bytes.
     /// </summary>
-    public Reader WithStreamAndManifest(Stream stream, string format, ReadOnlySpan<byte> manifest)
+    /// <param name="stream">The asset stream.</param>
+    /// <param name="format">The MIME type or extension of the asset.</param>
+    /// <param name="manifest">The detached manifest store.</param>
+    /// <param name="progress">Receives progress reports on the calling thread while the asset is read.</param>
+    /// <param name="cancellationToken">Cancels reading.</param>
+    /// <exception cref="OperationCanceledException">
+    /// Reading was canceled. The reader is disposed unless cancellation was requested before reading started.
+    /// </exception>
+    public Reader WithStreamAndManifest(Stream stream, string format, ReadOnlySpan<byte> manifest, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
     {
-        unsafe
+        using var operation = Operation.Begin(State, progress, cancellationToken);
+        try
         {
-            using var c2paStream = new StreamAdapter(stream);
-            fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
-            fixed (byte* manifestBytes = manifest)
+            unsafe
             {
-                Configure(C2paBindings.reader_with_manifest_data_and_stream(Handle, (sbyte*)formatBytes, c2paStream, manifestBytes, (nuint)manifest.Length));
+                using var c2paStream = new StreamAdapter(stream);
+                fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+                fixed (byte* manifestBytes = manifest)
+                {
+                    Configure(C2paBindings.reader_with_manifest_data_and_stream(Handle, (sbyte*)formatBytes, c2paStream, manifestBytes, (nuint)manifest.Length));
+                }
             }
+        }
+        catch (C2paException ex) when (operation.TryGetCanceledException(ex, out var canceled))
+        {
+            throw canceled;
         }
         return this;
     }

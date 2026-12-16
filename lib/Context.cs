@@ -15,13 +15,15 @@ public sealed class Context : IDisposable
 {
     private unsafe C2paContext* context;
     private readonly GCHandleCollection handles = new();
+    private readonly ContextState state;
     private readonly Lock gate = new();
     private int leases = 1;
 
-    internal unsafe Context(C2paContext* instance, GCHandleCollection handles)
+    internal unsafe Context(C2paContext* instance, GCHandleCollection handles, ContextState state)
     {
         context = instance;
         this.handles.Transfer(handles);
+        this.state = state;
     }
 
     /// <summary>
@@ -29,16 +31,16 @@ public sealed class Context : IDisposable
     /// </summary>
     public Context()
     {
+        using var builder = new ContextBuilder();
         unsafe
         {
-            var ctx = C2paBindings.context_new();
-            if (ctx == null)
-                C2pa.CheckError();
-            context = ctx;
+            context = builder.BuildNative(handles, out state);
         }
     }
 
     internal unsafe bool IsDisposed => context == null;
+
+    internal ContextState State => state;
 
     public static unsafe implicit operator C2paContext*(Context context)
     {
@@ -47,14 +49,29 @@ public sealed class Context : IDisposable
     }
 
     /// <summary>
-    /// Requests cancellation of any in-progress operation on this context.
+    /// Gets whether <see cref="Cancel"/> has been called.
     /// </summary>
+    public bool IsCancellationRequested => state.IsCancellationRequested;
+
+    /// <summary>
+    /// Cancels every reader and builder operation that is running on this context, or that later starts on it.
+    /// </summary>
+    /// <remarks>
+    /// This applies to the operations that accept a <see cref="CancellationToken"/>, which are all the operations
+    /// that read, verify, hash, sign or archive. Running operations throw <see cref="OperationCanceledException"/>
+    /// at their next checkpoint, and later ones throw it before they start. Other members, such as
+    /// <see cref="Builder.WithDefinition(string)"/> or <see cref="Reader.Json"/>, keep working. The native SDK can't
+    /// reset a canceled context, so create a new one to continue. To cancel a single operation without affecting
+    /// others that share the context, pass a <see cref="CancellationToken"/> to that operation instead.
+    /// </remarks>
     public void Cancel()
     {
         unsafe
         {
-            var ret = C2paBindings.context_cancel(this);
-            if (ret == -1)
+            var ctx = (C2paContext*)this;
+            state.Cancel();
+            var ret = C2paBindings.context_cancel(ctx);
+            if (ret != 0)
                 C2pa.CheckError();
         }
     }

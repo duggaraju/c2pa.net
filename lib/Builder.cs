@@ -55,6 +55,15 @@ public partial class Builder : IDisposable
         return builder.Handle;
     }
 
+    private ContextState State
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+            return context!.State;
+        }
+    }
+
     public void Dispose()
     {
         unsafe
@@ -102,40 +111,80 @@ public partial class Builder : IDisposable
         }
     }
 
-    public Builder WithArchive(string archivePath)
+    /// <summary>Loads the builder from an archive written by <see cref="ToArchive(string, IProgress{OperationProgress}?, CancellationToken)"/>.</summary>
+    /// <param name="archivePath">The archive file.</param>
+    /// <param name="progress">Receives progress reports on the calling thread while the archive is read.</param>
+    /// <param name="cancellationToken">Cancels loading the archive.</param>
+    /// <exception cref="OperationCanceledException">
+    /// Loading was canceled. The builder is disposed unless cancellation was requested before the archive was read.
+    /// </exception>
+    public Builder WithArchive(string archivePath, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
     {
+        Operation.ThrowIfCanceled(State, cancellationToken);
         using var stream = File.OpenRead(archivePath);
-        return WithArchive(stream);
+        return WithArchive(stream, progress, cancellationToken);
     }
 
-    public Builder WithArchive(Stream stream)
+    /// <summary>Loads the builder from an archive written by <see cref="ToArchive(Stream, IProgress{OperationProgress}?, CancellationToken)"/>.</summary>
+    /// <param name="stream">The archive.</param>
+    /// <param name="progress">Receives progress reports on the calling thread while the archive is read.</param>
+    /// <param name="cancellationToken">Cancels loading the archive.</param>
+    /// <exception cref="OperationCanceledException">
+    /// Loading was canceled. The builder is disposed unless cancellation was requested before the archive was read.
+    /// </exception>
+    public Builder WithArchive(Stream stream, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
     {
-        using var c2paStream = new StreamAdapter(stream);
-        unsafe
+        using var operation = Operation.Begin(State, progress, cancellationToken);
+        try
         {
-            handle = C2paBindings.builder_with_archive(Handle, c2paStream);
-            if (handle == null)
-                C2pa.CheckError();
-            ReleaseOnCallbackFailure();
-            return this;
+            using var c2paStream = new StreamAdapter(stream);
+            unsafe
+            {
+                handle = C2paBindings.builder_with_archive(Handle, c2paStream);
+                if (handle == null)
+                    C2pa.CheckError();
+                ReleaseOnCallbackFailure();
+                return this;
+            }
+        }
+        catch (C2paException ex) when (operation.TryGetCanceledException(ex, out var canceled))
+        {
+            throw canceled;
         }
     }
 
-    public void ToArchive(string path)
+    /// <summary>Writes the builder's state to an archive file that <see cref="WithArchive(string, IProgress{OperationProgress}?, CancellationToken)"/> can load.</summary>
+    /// <param name="path">The archive file.</param>
+    /// <param name="progress">Receives progress reports on the calling thread while the archive is written.</param>
+    /// <param name="cancellationToken">Cancels writing the archive. The builder stays usable.</param>
+    public void ToArchive(string path, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
     {
+        Operation.ThrowIfCanceled(State, cancellationToken);
         using var stream = File.OpenWrite(path);
-        ToArchive(stream);
+        ToArchive(stream, progress, cancellationToken);
     }
 
-    public void ToArchive(Stream stream)
+    /// <summary>Writes the builder's state to an archive that <see cref="WithArchive(Stream, IProgress{OperationProgress}?, CancellationToken)"/> can load.</summary>
+    /// <param name="stream">The destination of the archive.</param>
+    /// <param name="progress">Receives progress reports on the calling thread while the archive is written.</param>
+    /// <param name="cancellationToken">Cancels writing the archive. The builder stays usable.</param>
+    public void ToArchive(Stream stream, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
     {
-        using var c2paStream = new StreamAdapter(stream);
-        unsafe
+        using var operation = Operation.Begin(State, progress, cancellationToken);
+        try
         {
-            var ret = C2paBindings.builder_to_archive(Handle, c2paStream);
-            if (ret == -1)
-                C2pa.CheckError();
-            C2pa.ThrowIfCallbackFailed();
+            using var c2paStream = new StreamAdapter(stream);
+            unsafe
+            {
+                var ret = C2paBindings.builder_to_archive(Handle, c2paStream);
+                if (ret == -1)
+                    C2pa.CheckError();
+                C2pa.ThrowIfCallbackFailed();
+            }
+        }
+        catch (C2paException ex) when (operation.TryGetCanceledException(ex, out var canceled))
+        {
+            throw canceled;
         }
     }
 
@@ -146,32 +195,45 @@ public partial class Builder : IDisposable
     /// <param name="dest">The destination stream to write signed content to.</param>
     /// <param name="format">The media format (e.g., "image/jpeg", "video/mp4").</param>
     /// <param name="signer">Optional signer. If null, uses the signer from the context.</param>
+    /// <param name="progress">Receives progress reports on the calling thread while the asset is signed.</param>
+    /// <param name="cancellationToken">Cancels signing.</param>
     /// <returns>The C2PA manifest bytes.</returns>
-    public byte[] Sign(Stream source, Stream dest, string format, ISigner? signer = null)
+    /// <exception cref="OperationCanceledException">
+    /// Signing was canceled. The builder remains usable, but the contents of <paramref name="dest"/> are undefined.
+    /// </exception>
+    public byte[] Sign(Stream source, Stream dest, string format, ISigner? signer = null, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
     {
-        using var inputStream = new StreamAdapter(source);
-        using var outputStream = new StreamAdapter(dest);
-        unsafe
+        using var operation = Operation.Begin(State, progress, cancellationToken);
+        try
         {
-            fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+            using var inputStream = new StreamAdapter(source);
+            using var outputStream = new StreamAdapter(dest);
+            unsafe
             {
-                byte* manifest = null;
-                using var wrappedSigner = signer == null ? null : new Signer(signer);
+                fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+                {
+                    byte* manifest = null;
+                    using var wrappedSigner = signer == null ? null : new Signer(signer);
 
-                // Keep var inference here so the native return type maps correctly on each platform.
-                var ret = wrappedSigner != null
-                    ? C2paBindings.builder_sign(Handle, (sbyte*)formatBytes, inputStream, outputStream, wrappedSigner, &manifest)
-                    : C2paBindings.builder_sign_context(Handle, (sbyte*)formatBytes, inputStream, outputStream, &manifest);
+                    // Keep var inference here so the native return type maps correctly on each platform.
+                    var ret = wrappedSigner != null
+                        ? C2paBindings.builder_sign(Handle, (sbyte*)formatBytes, inputStream, outputStream, wrappedSigner, &manifest)
+                        : C2paBindings.builder_sign_context(Handle, (sbyte*)formatBytes, inputStream, outputStream, &manifest);
 
-                if (ret == -1)
-                    C2pa.CheckError();
+                    if (ret == -1)
+                        C2pa.CheckError();
 
-                var bytes = new byte[ret];
-                Marshal.Copy((nint)manifest, bytes, 0, bytes.Length);
-                C2paBindings.free(manifest);
-                C2pa.ThrowIfCallbackFailed();
-                return bytes;
+                    var bytes = new byte[ret];
+                    Marshal.Copy((nint)manifest, bytes, 0, bytes.Length);
+                    C2paBindings.free(manifest);
+                    C2pa.ThrowIfCallbackFailed();
+                    return bytes;
+                }
             }
+        }
+        catch (C2paException ex) when (operation.TryGetCanceledException(ex, out var canceled))
+        {
+            throw canceled;
         }
     }
 
@@ -182,13 +244,19 @@ public partial class Builder : IDisposable
     /// <param name="output">The output file path to write signed content to.</param>
     /// <param name="format">Optional media format. If null, inferred from the input file extension.</param>
     /// <param name="signer">Optional signer. If null, uses the signer from the context.</param>
+    /// <param name="progress">Receives progress reports on the calling thread while the asset is signed.</param>
+    /// <param name="cancellationToken">Cancels signing. The output file isn't created when it is already canceled.</param>
     /// <returns>The C2PA manifest bytes.</returns>
-    public byte[] Sign(string input, string output, string? format = null, ISigner? signer = null)
+    /// <exception cref="OperationCanceledException">
+    /// Signing was canceled. The builder remains usable, but the contents of <paramref name="output"/> are undefined.
+    /// </exception>
+    public byte[] Sign(string input, string output, string? format = null, ISigner? signer = null, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
     {
+        Operation.ThrowIfCanceled(State, cancellationToken);
         format ??= input.GetMimeType();
         using var inputStream = new FileStream(input, FileMode.Open);
         using var outputStream = new FileStream(output, FileMode.Create);
-        return Sign(inputStream, outputStream, format, signer);
+        return Sign(inputStream, outputStream, format, signer, progress, cancellationToken);
     }
 
     /// <summary>
@@ -325,43 +393,94 @@ public partial class Builder : IDisposable
         }
     }
 
-    public void AddIngredient(Ingredient ingredient, string file)
+    /// <summary>
+    /// Adds an ingredient read from <paramref name="file"/>.
+    /// </summary>
+    /// <param name="ingredient">The ingredient definition.</param>
+    /// <param name="file">The ingredient asset. Its format is inferred from the file extension.</param>
+    /// <param name="progress">Receives progress reports on the calling thread while the ingredient is read.</param>
+    /// <param name="cancellationToken">Cancels adding the ingredient.</param>
+    /// <exception cref="OperationCanceledException">
+    /// Adding the ingredient was canceled. The builder is disposed unless cancellation was requested before the
+    /// ingredient was read.
+    /// </exception>
+    public void AddIngredient(Ingredient ingredient, string file, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
     {
+        Operation.ThrowIfCanceled(State, cancellationToken);
         using var stream = File.OpenRead(file);
-        AddIngredient(ingredient.ToJson(), Utils.GetMimeTypeFromExtension(Path.GetExtension(file)), stream);
+        AddIngredient(ingredient.ToJson(), Utils.GetMimeTypeFromExtension(Path.GetExtension(file)), stream, progress, cancellationToken);
     }
 
-    public void AddIngredient(string ingredientJson, string ingredientFormat, Stream stream)
+    /// <summary>
+    /// Adds an ingredient read from <paramref name="stream"/>.
+    /// </summary>
+    /// <param name="ingredientJson">The ingredient definition JSON.</param>
+    /// <param name="ingredientFormat">The MIME type or extension of the ingredient asset.</param>
+    /// <param name="stream">The ingredient asset.</param>
+    /// <param name="progress">Receives progress reports on the calling thread while the ingredient is read.</param>
+    /// <param name="cancellationToken">Cancels adding the ingredient.</param>
+    /// <exception cref="OperationCanceledException">
+    /// Adding the ingredient was canceled. The builder is disposed unless cancellation was requested before the
+    /// ingredient was read.
+    /// </exception>
+    public void AddIngredient(string ingredientJson, string ingredientFormat, Stream stream, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
     {
-        using var c2paStream = new StreamAdapter(stream);
-        var jsonBytes = Encoding.UTF8.GetBytes(ingredientJson);
-        var formatBytes = Encoding.UTF8.GetBytes(ingredientFormat);
-        unsafe
+        using var operation = Operation.Begin(State, progress, cancellationToken);
+        try
         {
-            fixed (byte* format = formatBytes)
-            fixed (byte* json = jsonBytes)
+            using var c2paStream = new StreamAdapter(stream);
+            var jsonBytes = Encoding.UTF8.GetBytes(ingredientJson);
+            var formatBytes = Encoding.UTF8.GetBytes(ingredientFormat);
+            unsafe
             {
-                var ret = C2paBindings.builder_add_ingredient_from_stream(Handle, (sbyte*)json, (sbyte*)format, c2paStream);
-                if (ret == -1)
-                    C2pa.CheckError();
-                ReleaseOnCallbackFailure();
+                fixed (byte* format = formatBytes)
+                fixed (byte* json = jsonBytes)
+                {
+                    var ret = C2paBindings.builder_add_ingredient_from_stream(Handle, (sbyte*)json, (sbyte*)format, c2paStream);
+                    if (ret == -1)
+                        C2pa.CheckError();
+                    ReleaseOnCallbackFailure();
+                }
             }
+        }
+        catch (C2paException ex) when (operation.TryGetCanceledException(ex, out var canceled))
+        {
+            // The native SDK may have recorded part of the ingredient before it stopped.
+            ReleaseHandle();
+            throw canceled;
         }
     }
 
     /// <summary>
     /// Adds an ingredient to this builder from a C2PA ingredient archive
-    /// stream previously written by <see cref="WriteIngredientArchive"/>.
+    /// stream previously written by <see cref="WriteIngredientToArchive"/>.
     /// </summary>
-    public void AddIngredientFromArchive(Stream stream)
+    /// <param name="stream">The ingredient archive.</param>
+    /// <param name="progress">Receives progress reports on the calling thread while the archive is read.</param>
+    /// <param name="cancellationToken">Cancels adding the ingredient.</param>
+    /// <exception cref="OperationCanceledException">
+    /// Adding the ingredient was canceled. The builder is disposed unless cancellation was requested before the
+    /// archive was read.
+    /// </exception>
+    public void AddIngredientFromArchive(Stream stream, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
     {
-        using var c2paStream = new StreamAdapter(stream);
-        unsafe
+        using var operation = Operation.Begin(State, progress, cancellationToken);
+        try
         {
-            var ret = C2paBindings.builder_add_ingredient_from_archive(Handle, c2paStream);
-            if (ret == -1)
-                C2pa.CheckError();
-            ReleaseOnCallbackFailure();
+            using var c2paStream = new StreamAdapter(stream);
+            unsafe
+            {
+                var ret = C2paBindings.builder_add_ingredient_from_archive(Handle, c2paStream);
+                if (ret == -1)
+                    C2pa.CheckError();
+                ReleaseOnCallbackFailure();
+            }
+        }
+        catch (C2paException ex) when (operation.TryGetCanceledException(ex, out var canceled))
+        {
+            // The native SDK may have recorded part of the ingredient before it stopped.
+            ReleaseHandle();
+            throw canceled;
         }
     }
 
@@ -370,18 +489,30 @@ public partial class Builder : IDisposable
     /// The archive can later be loaded with <see cref="AddIngredientFromArchive"/>.
     /// Requires the <c>generate_c2pa_archive</c> builder setting to be enabled.
     /// </summary>
-    public void WriteIngredientToArchive(string ingredientId, Stream stream)
+    /// <param name="ingredientId">The ingredient's label or instance ID.</param>
+    /// <param name="stream">The destination of the archive.</param>
+    /// <param name="progress">Receives progress reports on the calling thread while the archive is written.</param>
+    /// <param name="cancellationToken">Cancels writing the archive. The builder stays usable.</param>
+    public void WriteIngredientToArchive(string ingredientId, Stream stream, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
     {
-        using var c2paStream = new StreamAdapter(stream);
-        unsafe
+        using var operation = Operation.Begin(State, progress, cancellationToken);
+        try
         {
-            fixed (byte* idBytes = Encoding.UTF8.GetBytes(ingredientId))
+            using var c2paStream = new StreamAdapter(stream);
+            unsafe
             {
-                var ret = C2paBindings.builder_write_ingredient_archive(Handle, (sbyte*)idBytes, c2paStream);
-                if (ret == -1)
-                    C2pa.CheckError();
-                C2pa.ThrowIfCallbackFailed();
+                fixed (byte* idBytes = Encoding.UTF8.GetBytes(ingredientId))
+                {
+                    var ret = C2paBindings.builder_write_ingredient_archive(Handle, (sbyte*)idBytes, c2paStream);
+                    if (ret == -1)
+                        C2pa.CheckError();
+                    C2pa.ThrowIfCallbackFailed();
+                }
             }
+        }
+        catch (C2paException ex) when (operation.TryGetCanceledException(ex, out var canceled))
+        {
+            throw canceled;
         }
     }
 
@@ -493,8 +624,13 @@ public partial class Builder : IDisposable
     /// the result has the same length for in-place replacement. Update the hard-binding
     /// hash before signing. The result is already formatted for embedding.
     /// </remarks>
-    public byte[] SignEmbeddable(string format)
+    /// <param name="format">The MIME type or extension of the asset.</param>
+    /// <param name="progress">Receives progress reports on the calling thread while the manifest is signed.</param>
+    /// <param name="cancellationToken">Cancels signing.</param>
+    /// <exception cref="OperationCanceledException">Signing was canceled. The builder remains usable.</exception>
+    public byte[] SignEmbeddable(string format, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
     {
+        using var operation = Operation.Begin(State, progress, cancellationToken);
         C2pa.ClearCallbackException();
         try
         {
@@ -516,6 +652,10 @@ public partial class Builder : IDisposable
                     return bytes;
                 }
             }
+        }
+        catch (C2paException ex) when (operation.TryGetCanceledException(ex, out var canceled))
+        {
+            throw canceled;
         }
         finally
         {
@@ -586,24 +726,41 @@ public partial class Builder : IDisposable
     /// Updates the hard binding assertion (DataHash, BmffHash or BoxHash) by
     /// hashing the supplied asset stream.
     /// </summary>
-    public void UpdateHashFromStream(Stream stream, string format)
+    /// <param name="stream">The asset stream.</param>
+    /// <param name="format">The MIME type or extension of the asset.</param>
+    /// <param name="progress">Receives progress reports on the calling thread while the asset is hashed.</param>
+    /// <param name="cancellationToken">Cancels hashing.</param>
+    /// <exception cref="OperationCanceledException">
+    /// Hashing was canceled. The builder is disposed unless cancellation was requested before hashing started.
+    /// </exception>
+    public void UpdateHashFromStream(Stream stream, string format, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
     {
-        using var c2paStream = new StreamAdapter(stream);
-        unsafe
+        using var operation = Operation.Begin(State, progress, cancellationToken);
+        try
         {
-            fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+            using var c2paStream = new StreamAdapter(stream);
+            unsafe
             {
-                var ret = C2paBindings.builder_update_hash_from_stream(Handle, (sbyte*)formatBytes, c2paStream);
-                if (ret == -1)
-                    C2pa.CheckError();
-                ReleaseOnCallbackFailure();
+                fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+                {
+                    var ret = C2paBindings.builder_update_hash_from_stream(Handle, (sbyte*)formatBytes, c2paStream);
+                    if (ret == -1)
+                        C2pa.CheckError();
+                    ReleaseOnCallbackFailure();
+                }
             }
+        }
+        catch (C2paException ex) when (operation.TryGetCanceledException(ex, out var canceled))
+        {
+            // The native SDK may have updated part of the hard binding before it stopped.
+            ReleaseHandle();
+            throw canceled;
         }
     }
 
     // A callback failure the native SDK recovered from can leave misleading state in the builder,
     // such as an ingredient recorded with a data-hash mismatch, so the builder is released.
-    private unsafe void ReleaseOnCallbackFailure()
+    private void ReleaseOnCallbackFailure()
     {
         try
         {
@@ -611,12 +768,17 @@ public partial class Builder : IDisposable
         }
         catch
         {
-            if (handle != null)
-            {
-                C2paBindings.free(handle);
-                handle = null;
-            }
+            ReleaseHandle();
             throw;
+        }
+    }
+
+    private unsafe void ReleaseHandle()
+    {
+        if (handle != null)
+        {
+            C2paBindings.free(handle);
+            handle = null;
         }
     }
 
