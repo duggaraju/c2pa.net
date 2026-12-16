@@ -82,13 +82,17 @@ public static partial class C2pa
     }
 
     /// <summary>
-    /// Throws when a callback failed during a native operation that nevertheless reported success.
+    /// Throws when a callback failed, or cancellation was requested, during a native operation that
+    /// nevertheless reported success.
     /// </summary>
     internal static void ThrowIfCallbackFailed()
     {
         var exception = fatalCallbackException;
         if (exception == null)
+        {
+            Operation.ThrowIfCurrentCanceled();
             return;
+        }
 
         var type = fatalCallbackType ?? "Other";
         ClearCallbackException();

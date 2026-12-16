@@ -210,12 +210,12 @@ public class VerificationTests
 
     private sealed class FailingResolver : IHttpResolver
     {
-        public HttpResolverResponse Resolve(HttpResolverRequest request) =>
+        public HttpResolverResponse Resolve(HttpResolverRequest request, CancellationToken cancellationToken) =>
             throw new HttpRequestException($"Network access is disabled in tests: {request.Url}");
     }
 
     private sealed class EmptyResolver : IHttpResolver
     {
-        public HttpResolverResponse Resolve(HttpResolverRequest request) => new() { Status = 200 };
+        public HttpResolverResponse Resolve(HttpResolverRequest request, CancellationToken cancellationToken) => new() { Status = 200 };
     }
 }
