@@ -7,20 +7,45 @@ public sealed partial class Reader : IDisposable
     // Native reader_with_* calls consume this handle, even when they return null.
     private unsafe C2paReader* handle;
 
+    private Context? context;
+
     internal unsafe bool IsDisposed => handle == null;
+
+    private unsafe C2paReader* Handle
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+            return handle;
+        }
+    }
 
     /// <summary>
     /// Creates a new <see cref="Reader"/> bound to the given <see cref="Context"/>.
     /// </summary>
     public Reader(Context context)
     {
-        unsafe
+        ArgumentNullException.ThrowIfNull((object)context, nameof(context));
+        context.AcquireLease();
+        try
         {
-            var reader = C2paBindings.reader_from_context(context);
-            if (reader == null)
-                C2pa.CheckError();
-            handle = reader;
+            unsafe
+            {
+                var reader = C2paBindings.reader_from_context(context);
+                if (reader == null)
+                {
+                    C2pa.CheckError();
+                    throw new InvalidOperationException("Failed to create reader.");
+                }
+                handle = reader;
+            }
         }
+        catch
+        {
+            context.ReleaseLease();
+            throw;
+        }
+        this.context = context;
     }
 
     /// <summary>
@@ -62,6 +87,7 @@ public sealed partial class Reader : IDisposable
                 handle = null;
             }
         }
+        Interlocked.Exchange(ref context, null)?.ReleaseLease();
     }
 
     /// <summary>
@@ -77,9 +103,7 @@ public sealed partial class Reader : IDisposable
             using var fragmentStream = new StreamAdapter(fragment);
             fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
             {
-                handle = C2paBindings.reader_with_fragment(handle, (sbyte*)formatBytes, c2paStream, fragmentStream);
-                if (handle == null)
-                    C2pa.CheckError();
+                Configure(C2paBindings.reader_with_fragment(Handle, (sbyte*)formatBytes, c2paStream, fragmentStream));
             }
         }
         return this;
@@ -95,9 +119,7 @@ public sealed partial class Reader : IDisposable
             using var c2paStream = new StreamAdapter(stream);
             fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
             {
-                handle = C2paBindings.reader_with_stream(handle, (sbyte*)formatBytes, c2paStream);
-                if (handle == null)
-                    C2pa.CheckError();
+                Configure(C2paBindings.reader_with_stream(Handle, (sbyte*)formatBytes, c2paStream));
             }
         }
         return this;
@@ -125,12 +147,34 @@ public sealed partial class Reader : IDisposable
             fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
             fixed (byte* manifestBytes = manifest)
             {
-                handle = C2paBindings.reader_with_manifest_data_and_stream(handle, (sbyte*)formatBytes, c2paStream, manifestBytes, (nuint)manifest.Length);
-                if (handle == null)
-                    C2pa.CheckError();
+                Configure(C2paBindings.reader_with_manifest_data_and_stream(Handle, (sbyte*)formatBytes, c2paStream, manifestBytes, (nuint)manifest.Length));
             }
         }
         return this;
+    }
+
+    // Stores the reader returned by a consuming reader_with_* call. A callback that failed while the
+    // native SDK recovered (for example, a stream read during hashing) makes the result untrustworthy,
+    // so the reader is released instead of exposing a misleading validation state.
+    private unsafe void Configure(C2paReader* result)
+    {
+        handle = result;
+        if (handle == null)
+            C2pa.CheckError();
+
+        try
+        {
+            C2pa.ThrowIfCallbackFailed();
+        }
+        catch
+        {
+            if (handle != null)
+            {
+                C2paBindings.free(handle);
+                handle = null;
+            }
+            throw;
+        }
     }
 
     public string Json
@@ -139,7 +183,7 @@ public sealed partial class Reader : IDisposable
         {
             unsafe
             {
-                return Utils.FromCString(C2paBindings.reader_json(handle));
+                return Utils.FromCString(C2paBindings.reader_json(Handle));
             }
         }
     }
@@ -150,7 +194,7 @@ public sealed partial class Reader : IDisposable
         {
             unsafe
             {
-                return C2paBindings.reader_is_embedded(handle) != 0;
+                return C2paBindings.reader_is_embedded(Handle) != 0;
             }
         }
     }
@@ -161,7 +205,7 @@ public sealed partial class Reader : IDisposable
         {
             unsafe
             {
-                var urlPtr = C2paBindings.reader_remote_url(handle);
+                var urlPtr = C2paBindings.reader_remote_url(Handle);
                 return urlPtr == null ? null : new Uri(Utils.FromCString(urlPtr));
             }
         }
@@ -173,7 +217,7 @@ public sealed partial class Reader : IDisposable
         {
             unsafe
             {
-                return Utils.FromCString(C2paBindings.reader_detailed_json(handle));
+                return Utils.FromCString(C2paBindings.reader_detailed_json(Handle));
             }
         }
     }
@@ -184,7 +228,7 @@ public sealed partial class Reader : IDisposable
         {
             unsafe
             {
-                return Utils.FromCString(C2paBindings.reader_crjson(handle));
+                return Utils.FromCString(C2paBindings.reader_crjson(Handle));
             }
         }
     }
@@ -196,9 +240,10 @@ public sealed partial class Reader : IDisposable
             using var c2paStream = new StreamAdapter(stream);
             fixed (byte* uriBytes = Encoding.UTF8.GetBytes(uri.ToString()))
             {
-                var result = C2paBindings.reader_resource_to_stream(handle, (sbyte*)uriBytes, c2paStream);
-                if (result != 0)
+                var result = C2paBindings.reader_resource_to_stream(Handle, (sbyte*)uriBytes, c2paStream);
+                if (result < 0)
                     C2pa.CheckError();
+                C2pa.ThrowIfCallbackFailed();
             }
         }
     }

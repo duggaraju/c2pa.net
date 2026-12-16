@@ -57,7 +57,7 @@ public sealed class ContextBuilder : IDisposable
         EnsureNotBuilt();
         unsafe
         {
-            var ret = C2paBindings.context_builder_set_settings(builder, settings.handle);
+            var ret = C2paBindings.context_builder_set_settings(builder, settings.Handle);
             if (ret == -1)
                 C2pa.CheckError();
         }
@@ -85,15 +85,20 @@ public sealed class ContextBuilder : IDisposable
     internal ContextBuilder SetSigner(Signer signer)
     {
         EnsureNotBuilt();
+        int ret;
         unsafe
         {
-            var ret = C2paBindings.context_builder_set_signer(builder, signer);
-            if (ret == -1)
-            {
-                C2pa.CheckError();
-            }
+            ret = C2paBindings.context_builder_set_signer(builder, signer);
         }
-        handles.Transfer(signer.DetachHandles());
+
+        // The native builder takes ownership of the signer even when it rejects it.
+        var signerHandles = signer.DetachHandles();
+        if (ret == -1)
+        {
+            signerHandles.Dispose();
+            C2pa.CheckError();
+        }
+        handles.Transfer(signerHandles);
         return this;
     }
 
@@ -123,19 +128,17 @@ public sealed class ContextBuilder : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static unsafe int OnProgress(void* context, C2paProgressPhase phase, uint current, uint total)
     {
-        var handle = GCHandle.FromIntPtr((nint)context);
-        if (handle.Target is Func<C2paProgressPhase, uint, uint, int> callback)
+        try
         {
-            try
-            {
-                return callback(phase, current, total);
-            }
-            catch
-            {
-                return -1;
-            }
+            var callback = (Func<C2paProgressPhase, uint, uint, int>)GCHandle.FromIntPtr((nint)context).Target!;
+            return callback(phase, current, total);
         }
-        return 0;
+        catch (Exception ex)
+        {
+            // Zero cancels the operation; the exception becomes the C2paException's inner exception.
+            C2pa.ReportCallbackException(ex);
+            return 0;
+        }
     }
 
     /// <summary>
@@ -145,18 +148,20 @@ public sealed class ContextBuilder : IDisposable
     {
         EnsureNotBuilt();
         var c2paResolver = new C2paHttpResolver(resolver);
+        int ret;
         unsafe
         {
-            var ret = C2paBindings.context_builder_set_http_resolver(builder, c2paResolver);
-            if (ret == -1)
-            {
-                c2paResolver.Dispose();
-                C2pa.CheckError();
-            }
+            ret = C2paBindings.context_builder_set_http_resolver(builder, c2paResolver);
         }
+
+        // The native builder takes ownership of the resolver even when it rejects it.
         var resolverHandle = c2paResolver.DetachHandle();
-        if (resolverHandle.IsAllocated)
-            handles.Add(resolverHandle);
+        if (ret == -1)
+        {
+            resolverHandle.Free();
+            C2pa.CheckError();
+        }
+        handles.Add(resolverHandle);
         return this;
     }
 

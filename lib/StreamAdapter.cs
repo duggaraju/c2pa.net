@@ -2,60 +2,132 @@
 
 namespace ContentAuthenticity;
 
-public sealed class StreamAdapter : IDisposable
+/// <summary>
+/// Exposes a managed <see cref="Stream"/> to the native SDK for the duration of a single operation.
+/// </summary>
+/// <remarks>
+/// The adapter owns the native stream and the handle that keeps the managed stream reachable from
+/// native callbacks. Callback failures never cross the native boundary: they are reported through
+/// the native error contract and surface as a <see cref="C2paException"/> whose
+/// <see cref="Exception.InnerException"/> is the original exception.
+/// </remarks>
+internal sealed class StreamAdapter : IDisposable
 {
-    private unsafe readonly C2paStream* stream;
-    private readonly GCHandle handle;
-
-    public unsafe void Dispose()
-    {
-        unsafe
-        {
-            C2paBindings.release_stream(stream);
-            handle.Free();
-        }
-    }
-
-    public static unsafe implicit operator C2paStream*(StreamAdapter adapter) => adapter.stream;
+    private unsafe C2paStream* stream;
+    private GCHandle handle;
 
     public StreamAdapter(Stream stream)
     {
+        ArgumentNullException.ThrowIfNull(stream);
+        C2pa.ClearCallbackException();
+        handle = GCHandle.Alloc(stream);
         unsafe
         {
-            handle = GCHandle.Alloc(stream);
-            this.stream = C2paBindings.create_stream((StreamContext*)(nint)handle, &Read, &Seek, &Write, &Flush);
+            this.stream = C2paBindings.create_stream((StreamContext*)GCHandle.ToIntPtr(handle), &Read, &Seek, &Write, &Flush);
             if (this.stream == null)
+            {
+                handle.Free();
                 C2pa.CheckError();
+                throw new InvalidOperationException("Failed to create native stream.");
+            }
         }
     }
 
-    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-    public static unsafe nint Read(StreamContext* context, byte* data, nint len)
+    public static unsafe implicit operator C2paStream*(StreamAdapter adapter)
     {
-        var handle = GCHandle.FromIntPtr((nint)context);
-        if (handle.Target is Stream stream)
-        {
-            return stream.Read(new Span<byte>(data, (int)len));
-        }
-        throw new ObjectDisposedException(nameof(StreamAdapter), "The C2paStream has been disposed.");
+        ObjectDisposedException.ThrowIf(adapter.stream == null, adapter);
+        return adapter.stream;
     }
 
-    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-    private unsafe static nint Seek(StreamContext* context, nint offset, C2paSeekMode mode)
+    public void Dispose()
     {
-        var handle = GCHandle.FromIntPtr((nint)context);
-        if (handle.Target is Stream stream)
+        unsafe
         {
-            return (nint)stream.Seek(offset, ToSeekOrigin(mode));
+            if (stream != null)
+            {
+                C2paBindings.release_stream(stream);
+                stream = null;
+            }
         }
-        throw new ObjectDisposedException(nameof(context), "The Stream has been disposed.");
+
+        if (handle.IsAllocated)
+            handle.Free();
+
+        // A failure the native SDK recovered from must not be attached to a later, unrelated error.
+        C2pa.ClearCallbackException();
     }
 
-    /// <summary>
-    /// Converts C2paSeekMode to SeekOrigin.
-    /// </summary>
-    /// <param name="mode">The C2paSeekMode to convert</param>
-    /// <returns>The corresponding SeekOrigin value</returns>
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe nint Read(StreamContext* context, byte* data, nint len)
+    {
+        try
+        {
+            var count = (int)Math.Min(len, int.MaxValue);
+            return GetStream(context).Read(new Span<byte>(data, count));
+        }
+        catch (Exception ex)
+        {
+            C2pa.ReportCallbackException(ex, "Io");
+            return -1;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe nint Seek(StreamContext* context, nint offset, C2paSeekMode mode)
+    {
+        try
+        {
+            return checked((nint)GetStream(context).Seek(offset, ToSeekOrigin(mode)));
+        }
+        catch (Exception ex)
+        {
+            C2pa.ReportCallbackException(ex, "Io");
+            return -1;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe nint Write(StreamContext* context, byte* data, nint len)
+    {
+        try
+        {
+            var target = GetStream(context);
+            for (nint written = 0; written < len;)
+            {
+                var count = (int)Math.Min(len - written, int.MaxValue);
+                target.Write(new ReadOnlySpan<byte>(data + written, count));
+                written += count;
+            }
+            return len;
+        }
+        catch (Exception ex)
+        {
+            C2pa.ReportCallbackException(ex, "Io");
+            return -1;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe nint Flush(StreamContext* context)
+    {
+        try
+        {
+            GetStream(context).Flush();
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            C2pa.ReportCallbackException(ex, "Io");
+            return -1;
+        }
+    }
+
+    private static unsafe Stream GetStream(StreamContext* context)
+    {
+        return GCHandle.FromIntPtr((nint)context).Target as Stream
+            ?? throw new ObjectDisposedException(nameof(StreamAdapter));
+    }
+
     private static SeekOrigin ToSeekOrigin(C2paSeekMode mode)
     {
         return mode switch
@@ -65,29 +137,5 @@ public sealed class StreamAdapter : IDisposable
             C2paSeekMode.End => SeekOrigin.End,
             _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Invalid C2paSeekMode value")
         };
-    }
-
-    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-    private unsafe static nint Write(StreamContext* context, byte* data, nint len)
-    {
-        var handle = GCHandle.FromIntPtr((nint)context);
-        if (handle.Target is Stream stream)
-        {
-            stream.Write(new Span<byte>(data, (int)len));
-            return len;
-        }
-        throw new ObjectDisposedException(nameof(context), "The Stream has been disposed.");
-    }
-
-    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-    private static unsafe nint Flush(StreamContext* context)
-    {
-        var handle = GCHandle.FromIntPtr((nint)context);
-        if (handle.Target is Stream stream)
-        {
-            stream.Flush();
-            return 0; // Return 0 to indicate success
-        }
-        throw new ObjectDisposedException(nameof(context), "The Stream has been disposed.");
     }
 }

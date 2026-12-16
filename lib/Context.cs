@@ -5,10 +5,18 @@ namespace ContentAuthenticity;
 /// <summary>
 /// Managed wrapper around the native <see cref="C2paContext"/> object.
 /// </summary>
+/// <remarks>
+/// A context owns the callbacks (signer, progress, HTTP resolver) registered by the
+/// <see cref="ContextBuilder"/> that built it. Every <see cref="Reader"/> or <see cref="Builder"/>
+/// created from the context holds a lease, so those callbacks stay alive until the context and
+/// all of its readers and builders are disposed, in any order.
+/// </remarks>
 public sealed class Context : IDisposable
 {
-    private readonly unsafe C2paContext* context;
+    private unsafe C2paContext* context;
     private readonly GCHandleCollection handles = new();
+    private readonly Lock gate = new();
+    private int leases = 1;
 
     internal unsafe Context(C2paContext* instance, GCHandleCollection handles)
     {
@@ -30,8 +38,11 @@ public sealed class Context : IDisposable
         }
     }
 
+    internal unsafe bool IsDisposed => context == null;
+
     public static unsafe implicit operator C2paContext*(Context context)
     {
+        ObjectDisposedException.ThrowIf(context.IsDisposed, context);
         return context.context;
     }
 
@@ -42,9 +53,32 @@ public sealed class Context : IDisposable
     {
         unsafe
         {
-            var ret = C2paBindings.context_cancel(context);
+            var ret = C2paBindings.context_cancel(this);
             if (ret == -1)
                 C2pa.CheckError();
+        }
+    }
+
+    /// <summary>
+    /// Keeps the callbacks owned by this context alive for a reader or builder.
+    /// Each call must be balanced by <see cref="ReleaseLease"/>.
+    /// </summary>
+    internal void AcquireLease()
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+            leases++;
+        }
+    }
+
+    internal void ReleaseLease()
+    {
+        lock (gate)
+        {
+            if (leases == 0 || --leases > 0)
+                return;
+            handles.Dispose();
         }
     }
 
@@ -52,9 +86,15 @@ public sealed class Context : IDisposable
     {
         unsafe
         {
-            C2paBindings.free(context);
+            lock (gate)
+            {
+                if (IsDisposed)
+                    return;
+                C2paBindings.free(context);
+                context = null;
+            }
         }
 
-        handles.Dispose();
+        ReleaseLease();
     }
 }

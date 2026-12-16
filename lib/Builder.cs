@@ -9,25 +9,50 @@ public partial class Builder : IDisposable
     // Native builder_with_* calls consume this handle, even when they return null.
     private unsafe C2paBuilder* handle;
 
+    private Context? context;
+
     internal unsafe bool IsDisposed => handle == null;
+
+    private unsafe C2paBuilder* Handle
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+            return handle;
+        }
+    }
 
     /// <summary>
     /// Creates a new <see cref="Builder"/> bound to the given <see cref="Context"/>.
     /// </summary>
     public Builder(Context context)
     {
-        unsafe
+        ArgumentNullException.ThrowIfNull((object)context, nameof(context));
+        context.AcquireLease();
+        try
         {
-            var builder = C2paBindings.builder_from_context(context);
-            if (builder == null)
-                C2pa.CheckError();
-            handle = builder;
+            unsafe
+            {
+                var builder = C2paBindings.builder_from_context(context);
+                if (builder == null)
+                {
+                    C2pa.CheckError();
+                    throw new InvalidOperationException("Failed to create builder.");
+                }
+                handle = builder;
+            }
         }
+        catch
+        {
+            context.ReleaseLease();
+            throw;
+        }
+        this.context = context;
     }
 
     public static unsafe implicit operator C2paBuilder*(Builder builder)
     {
-        return builder.handle;
+        return builder.Handle;
     }
 
     public void Dispose()
@@ -40,6 +65,7 @@ public partial class Builder : IDisposable
                 handle = null;
             }
         }
+        Interlocked.Exchange(ref context, null)?.ReleaseLease();
     }
 
     public static string[] SupportedMimeTypes
@@ -68,7 +94,7 @@ public partial class Builder : IDisposable
         {
             fixed (byte* p = bytes)
             {
-                handle = C2paBindings.builder_with_definition(handle, (sbyte*)p);
+                handle = C2paBindings.builder_with_definition(Handle, (sbyte*)p);
                 if (handle == null)
                     C2pa.CheckError();
                 return this;
@@ -87,9 +113,10 @@ public partial class Builder : IDisposable
         using var c2paStream = new StreamAdapter(stream);
         unsafe
         {
-            handle = C2paBindings.builder_with_archive(handle, c2paStream);
+            handle = C2paBindings.builder_with_archive(Handle, c2paStream);
             if (handle == null)
                 C2pa.CheckError();
+            ReleaseOnCallbackFailure();
             return this;
         }
     }
@@ -105,9 +132,10 @@ public partial class Builder : IDisposable
         using var c2paStream = new StreamAdapter(stream);
         unsafe
         {
-            var ret = C2paBindings.builder_to_archive(handle, c2paStream);
+            var ret = C2paBindings.builder_to_archive(Handle, c2paStream);
             if (ret == -1)
                 C2pa.CheckError();
+            C2pa.ThrowIfCallbackFailed();
         }
     }
 
@@ -132,8 +160,8 @@ public partial class Builder : IDisposable
 
                 // Keep var inference here so the native return type maps correctly on each platform.
                 var ret = wrappedSigner != null
-                    ? C2paBindings.builder_sign(handle, (sbyte*)formatBytes, inputStream, outputStream, wrappedSigner, &manifest)
-                    : C2paBindings.builder_sign_context(handle, (sbyte*)formatBytes, inputStream, outputStream, &manifest);
+                    ? C2paBindings.builder_sign(Handle, (sbyte*)formatBytes, inputStream, outputStream, wrappedSigner, &manifest)
+                    : C2paBindings.builder_sign_context(Handle, (sbyte*)formatBytes, inputStream, outputStream, &manifest);
 
                 if (ret == -1)
                     C2pa.CheckError();
@@ -141,6 +169,7 @@ public partial class Builder : IDisposable
                 var bytes = new byte[ret];
                 Marshal.Copy((nint)manifest, bytes, 0, bytes.Length);
                 C2paBindings.free(manifest);
+                C2pa.ThrowIfCallbackFailed();
                 return bytes;
             }
         }
@@ -178,9 +207,10 @@ public partial class Builder : IDisposable
         {
             fixed (byte* identifierBytes = Encoding.UTF8.GetBytes(identifier))
             {
-                var ret = C2paBindings.builder_add_resource(handle, (sbyte*)identifierBytes, resourceStream);
+                var ret = C2paBindings.builder_add_resource(Handle, (sbyte*)identifierBytes, resourceStream);
                 if (ret == -1)
                     C2pa.CheckError();
+                ReleaseOnCallbackFailure();
             }
         }
     }
@@ -192,7 +222,7 @@ public partial class Builder : IDisposable
     {
         unsafe
         {
-            C2paBindings.builder_set_no_embed(handle);
+            C2paBindings.builder_set_no_embed(Handle);
         }
     }
 
@@ -200,7 +230,7 @@ public partial class Builder : IDisposable
     {
         unsafe
         {
-            var ret = C2paBindings.builder_set_intent(handle, intent, sourceType);
+            var ret = C2paBindings.builder_set_intent(Handle, intent, sourceType);
             if (ret == -1)
                 C2pa.CheckError();
         }
@@ -212,7 +242,7 @@ public partial class Builder : IDisposable
         {
             fixed (byte* pathBytes = Encoding.UTF8.GetBytes(path))
             {
-                var ret = C2paBindings.builder_set_base_path(handle, (sbyte*)pathBytes);
+                var ret = C2paBindings.builder_set_base_path(Handle, (sbyte*)pathBytes);
                 if (ret == -1)
                     C2pa.CheckError();
             }
@@ -225,7 +255,7 @@ public partial class Builder : IDisposable
         {
             fixed (byte* urlBytes = Encoding.UTF8.GetBytes(uri.ToString()))
             {
-                var ret = C2paBindings.builder_set_remote_url(handle, (sbyte*)urlBytes);
+                var ret = C2paBindings.builder_set_remote_url(Handle, (sbyte*)urlBytes);
                 if (ret == -1)
                     C2pa.CheckError();
             }
@@ -244,7 +274,7 @@ public partial class Builder : IDisposable
             unsafe
             {
                 sbyte* label = null;
-                var ret = C2paBindings.builder_label(handle, &label);
+                var ret = C2paBindings.builder_label(Handle, &label);
                 if (ret == -1)
                     C2pa.CheckError();
                 if (ret == 0)
@@ -262,7 +292,7 @@ public partial class Builder : IDisposable
             {
                 fixed (byte* labelBytes = Encoding.UTF8.GetBytes(value))
                 {
-                    var ret = C2paBindings.builder_set_label(handle, (sbyte*)labelBytes);
+                    var ret = C2paBindings.builder_set_label(Handle, (sbyte*)labelBytes);
                     if (ret == -1)
                         C2pa.CheckError();
                 }
@@ -288,7 +318,7 @@ public partial class Builder : IDisposable
         {
             fixed (byte* json = actionBytes)
             {
-                var ret = C2paBindings.builder_add_action(handle, (sbyte*)json);
+                var ret = C2paBindings.builder_add_action(Handle, (sbyte*)json);
                 if (ret == -1)
                     C2pa.CheckError();
             }
@@ -311,9 +341,10 @@ public partial class Builder : IDisposable
             fixed (byte* format = formatBytes)
             fixed (byte* json = jsonBytes)
             {
-                var ret = C2paBindings.builder_add_ingredient_from_stream(handle, (sbyte*)json, (sbyte*)format, c2paStream);
+                var ret = C2paBindings.builder_add_ingredient_from_stream(Handle, (sbyte*)json, (sbyte*)format, c2paStream);
                 if (ret == -1)
                     C2pa.CheckError();
+                ReleaseOnCallbackFailure();
             }
         }
     }
@@ -327,9 +358,10 @@ public partial class Builder : IDisposable
         using var c2paStream = new StreamAdapter(stream);
         unsafe
         {
-            var ret = C2paBindings.builder_add_ingredient_from_archive(handle, c2paStream);
+            var ret = C2paBindings.builder_add_ingredient_from_archive(Handle, c2paStream);
             if (ret == -1)
                 C2pa.CheckError();
+            ReleaseOnCallbackFailure();
         }
     }
 
@@ -345,9 +377,10 @@ public partial class Builder : IDisposable
         {
             fixed (byte* idBytes = Encoding.UTF8.GetBytes(ingredientId))
             {
-                var ret = C2paBindings.builder_write_ingredient_archive(handle, (sbyte*)idBytes, c2paStream);
+                var ret = C2paBindings.builder_write_ingredient_archive(Handle, (sbyte*)idBytes, c2paStream);
                 if (ret == -1)
                     C2pa.CheckError();
+                C2pa.ThrowIfCallbackFailed();
             }
         }
     }
@@ -361,7 +394,7 @@ public partial class Builder : IDisposable
         {
             fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
             {
-                var ret = C2paBindings.builder_needs_placeholder(handle, (sbyte*)formatBytes);
+                var ret = C2paBindings.builder_needs_placeholder(Handle, (sbyte*)formatBytes);
                 if (ret == -1)
                     C2pa.CheckError();
                 return ret == 1;
@@ -379,7 +412,7 @@ public partial class Builder : IDisposable
             C2paHashType hashType;
             fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
             {
-                var ret = C2paBindings.builder_hash_type(handle, (sbyte*)formatBytes, &hashType);
+                var ret = C2paBindings.builder_hash_type(Handle, (sbyte*)formatBytes, &hashType);
                 if (ret == -1)
                     C2pa.CheckError();
             }
@@ -404,7 +437,7 @@ public partial class Builder : IDisposable
             fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
             {
                 byte* manifest = null;
-                var ret = C2paBindings.builder_placeholder(handle, (sbyte*)formatBytes, &manifest);
+                var ret = C2paBindings.builder_placeholder(Handle, (sbyte*)formatBytes, &manifest);
                 if (ret == -1)
                     C2pa.CheckError();
                 var bytes = new byte[ret];
@@ -432,7 +465,7 @@ public partial class Builder : IDisposable
                 byte* result = null;
                 try
                 {
-                    var length = C2paBindings.builder_compose_manifest(handle, (sbyte*)formatBytes,
+                    var length = C2paBindings.builder_compose_manifest(Handle, (sbyte*)formatBytes,
                         manifestBytes, (nuint)manifest.Length, &result);
                     if (length == -1)
                         C2pa.CheckError();
@@ -462,22 +495,31 @@ public partial class Builder : IDisposable
     /// </remarks>
     public byte[] SignEmbeddable(string format)
     {
-        unsafe
+        C2pa.ClearCallbackException();
+        try
         {
-            fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+            unsafe
             {
-                byte* manifest = null;
-                var ret = C2paBindings.builder_sign_embeddable(handle, (sbyte*)formatBytes, &manifest);
-                if (ret == -1)
-                    C2pa.CheckError();
-                var bytes = new byte[ret];
-                if (ret > 0 && manifest != null)
+                fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
                 {
-                    Marshal.Copy((nint)manifest, bytes, 0, bytes.Length);
-                    C2paBindings.free(manifest);
+                    byte* manifest = null;
+                    var ret = C2paBindings.builder_sign_embeddable(Handle, (sbyte*)formatBytes, &manifest);
+                    if (ret == -1)
+                        C2pa.CheckError();
+                    var bytes = new byte[ret];
+                    if (ret > 0 && manifest != null)
+                    {
+                        Marshal.Copy((nint)manifest, bytes, 0, bytes.Length);
+                        C2paBindings.free(manifest);
+                    }
+                    C2pa.ThrowIfCallbackFailed();
+                    return bytes;
                 }
-                return bytes;
             }
+        }
+        finally
+        {
+            C2pa.ClearCallbackException();
         }
     }
 
@@ -502,7 +544,7 @@ public partial class Builder : IDisposable
         {
             fixed (ulong* p = flat)
             {
-                var ret = C2paBindings.builder_set_data_hash_exclusions(handle, p, (nuint)exclusions.Count);
+                var ret = C2paBindings.builder_set_data_hash_exclusions(Handle, p, (nuint)exclusions.Count);
                 if (ret != 0)
                     C2pa.CheckError();
             }
@@ -517,7 +559,7 @@ public partial class Builder : IDisposable
     {
         unsafe
         {
-            var ret = C2paBindings.builder_set_fixed_size_merkle(handle, fixedSizeKb);
+            var ret = C2paBindings.builder_set_fixed_size_merkle(Handle, fixedSizeKb);
             if (ret == -1)
                 C2pa.CheckError();
         }
@@ -533,7 +575,7 @@ public partial class Builder : IDisposable
         {
             fixed (byte* dataPtr = data)
             {
-                var ret = C2paBindings.builder_hash_mdat_bytes(handle, mdatId, dataPtr, (nuint)data.Length, largeSize ? (byte)1 : (byte)0);
+                var ret = C2paBindings.builder_hash_mdat_bytes(Handle, mdatId, dataPtr, (nuint)data.Length, largeSize ? (byte)1 : (byte)0);
                 if (ret == -1)
                     C2pa.CheckError();
             }
@@ -551,10 +593,30 @@ public partial class Builder : IDisposable
         {
             fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
             {
-                var ret = C2paBindings.builder_update_hash_from_stream(handle, (sbyte*)formatBytes, c2paStream);
+                var ret = C2paBindings.builder_update_hash_from_stream(Handle, (sbyte*)formatBytes, c2paStream);
                 if (ret == -1)
                     C2pa.CheckError();
+                ReleaseOnCallbackFailure();
             }
+        }
+    }
+
+    // A callback failure the native SDK recovered from can leave misleading state in the builder,
+    // such as an ingredient recorded with a data-hash mismatch, so the builder is released.
+    private unsafe void ReleaseOnCallbackFailure()
+    {
+        try
+        {
+            C2pa.ThrowIfCallbackFailed();
+        }
+        catch
+        {
+            if (handle != null)
+            {
+                C2paBindings.free(handle);
+                handle = null;
+            }
+            throw;
         }
     }
 
