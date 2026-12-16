@@ -94,10 +94,24 @@ public partial class Builder : IDisposable
         }
     }
 
-    public void ToArchive(string path)
+    /// <summary>
+    /// Writes the builder state to an archive file.
+    /// </summary>
+    /// <remarks>
+    /// The archive is written to a temporary file in the destination directory and renamed to
+    /// <paramref name="path"/> only after it is complete, so a failure leaves an existing file unchanged.
+    /// </remarks>
+    /// <param name="path">The archive file path.</param>
+    /// <param name="overwrite"><see langword="true"/> to replace an existing file.</param>
+    /// <exception cref="IOException"><paramref name="path"/> exists and <paramref name="overwrite"/> is <see langword="false"/>.</exception>
+    public void ToArchive(string path, bool overwrite = false)
     {
-        using var stream = File.OpenWrite(path);
-        ToArchive(stream);
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        WriteFile(ResolvePath(path), overwrite, stream =>
+        {
+            ToArchive(stream);
+            return true;
+        });
     }
 
     public void ToArchive(Stream stream)
@@ -114,6 +128,10 @@ public partial class Builder : IDisposable
     /// <summary>
     /// Signs the source stream and writes the output and manifest to the destination stream.
     /// </summary>
+    /// <remarks>
+    /// Both streams are owned by the caller and are not disposed. The signed output is written directly to
+    /// <paramref name="dest"/>, so if signing fails it may contain partial output.
+    /// </remarks>
     /// <param name="source">The source stream to read from.</param>
     /// <param name="dest">The destination stream to write signed content to.</param>
     /// <param name="format">The media format (e.g., "image/jpeg", "video/mp4").</param>
@@ -149,17 +167,35 @@ public partial class Builder : IDisposable
     /// <summary>
     /// Signs the input file and writes the signed output to the destination file.
     /// </summary>
+    /// <remarks>
+    /// The input is opened read-only and is never modified. The signed output is written to a temporary file
+    /// in the destination directory and renamed to <paramref name="output"/> only after signing succeeds, so a
+    /// failed operation leaves an existing destination unchanged, does not create an absent one, and removes
+    /// the temporary file.
+    /// </remarks>
     /// <param name="input">The input file path to read from.</param>
-    /// <param name="output">The output file path to write signed content to.</param>
+    /// <param name="output">The output file path to write signed content to. It must differ from <paramref name="input"/>.</param>
     /// <param name="format">Optional media format. If null, inferred from the input file extension.</param>
     /// <param name="signer">Optional signer. If null, uses the signer from the context.</param>
+    /// <param name="overwrite"><see langword="true"/> to replace an existing <paramref name="output"/> file.</param>
     /// <returns>The C2PA manifest bytes.</returns>
-    public byte[] Sign(string input, string output, string? format = null, ISigner? signer = null)
+    /// <exception cref="ArgumentException"><paramref name="input"/> and <paramref name="output"/> are the same path.</exception>
+    /// <exception cref="IOException"><paramref name="output"/> exists and <paramref name="overwrite"/> is <see langword="false"/>,
+    /// or it is the input file through another alias, or it is in use.</exception>
+    public byte[] Sign(string input, string output, string? format = null, ISigner? signer = null, bool overwrite = false)
     {
+        ArgumentException.ThrowIfNullOrEmpty(input);
+        ArgumentException.ThrowIfNullOrEmpty(output);
+        var inputPath = ResolvePath(input);
+        var outputPath = ResolvePath(output);
+        if (string.Equals(inputPath, outputPath, PathComparison))
+            throw new ArgumentException($"The output path must not refer to the input file '{inputPath}'.", nameof(output));
+
         format ??= input.GetMimeType();
-        using var inputStream = new FileStream(input, FileMode.Open);
-        using var outputStream = new FileStream(output, FileMode.Create);
-        return Sign(inputStream, outputStream, format, signer);
+        using var inputStream = new FileStream(inputPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (overwrite)
+            ThrowIfInUse(outputPath);
+        return WriteFile(outputPath, overwrite, outputStream => Sign(inputStream, outputStream, format, signer));
     }
 
     /// <summary>
@@ -559,4 +595,74 @@ public partial class Builder : IDisposable
     }
 
     public static string GenerateInstanceID() => $"xmp:iid:{Guid.NewGuid()}";
+
+    private static StringComparison PathComparison =>
+        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    // Resolves the full path and a final symbolic link, so aliases of the same file compare equal and
+    // writing through a link replaces its target rather than the link.
+    private static string ResolvePath(string path)
+    {
+        var fullPath = Path.GetFullPath(path);
+        var file = new FileInfo(fullPath);
+        return file.LinkTarget == null ? fullPath : file.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? fullPath;
+    }
+
+    // The input is open with FileShare.Read, so an exclusive open of the output fails when it is the same file,
+    // including through aliases that path comparison misses, such as symlinked directories or case-insensitive mounts.
+    // On Unix, FileShare is emulated with advisory locks, so this is best effort (no NFS or disabled locking). An
+    // undetected alias can't corrupt the input, because WriteFile renames the complete output into place.
+    private static void ThrowIfInUse(string path)
+    {
+        if (!File.Exists(path))
+            return;
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        }
+        catch (IOException ex) when (ex is not FileNotFoundException and not DirectoryNotFoundException)
+        {
+            throw new IOException($"The output file '{path}' is the input file or is in use by another process.", ex);
+        }
+    }
+
+    private static T WriteFile<T>(string path, bool overwrite, Func<Stream, T> write)
+    {
+        if (!overwrite && File.Exists(path))
+            throw new IOException($"The file '{path}' already exists.");
+
+        var directory = Path.GetDirectoryName(path) ?? throw new ArgumentException($"'{path}' is not a file path.", nameof(path));
+        var tempPath = Path.Combine(directory, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            T result;
+            using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+            {
+                result = write(stream);
+                stream.Flush(flushToDisk: true);
+            }
+
+            // Without overwrite, the move also fails if the destination was created while writing. On Unix this
+            // is best effort: File.Move checks for the destination and then renames, so a file created between
+            // the two can still be replaced.
+            File.Move(tempPath, path, overwrite);
+            return result;
+        }
+        catch
+        {
+            TryDelete(tempPath);
+            throw;
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
 }

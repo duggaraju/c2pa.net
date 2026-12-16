@@ -90,7 +90,7 @@ partial class Program
         };
 
         using var builder = new Builder(context).WithDefinition(manifest);
-        builder.Sign(inputFile, outputFile);
+        builder.Sign(inputFile, outputFile, overwrite: true);
 
         ValidateFile(context, outputFile);
     }
