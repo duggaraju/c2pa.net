@@ -208,6 +208,74 @@ jobs:
           path: |
             artifacts/packages/*.nupkg
 
+  benchmarks:
+    name: Benchmarks
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            platform: linux
+            arch: x64
+          - runner: windows-latest
+            platform: windows
+            arch: x64
+    defaults:
+      run:
+        shell: bash
+    env:
+      BENCHMARK_ARTIFACTS: artifacts/benchmarks/${{ matrix.platform }}-${{ matrix.arch }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Setup Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          cache: true
+
+      - name: Install system dependencies (Ubuntu)
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm-18 clang-18
+
+      - name: Restore dependencies
+        run: dotnet restore benchmarks/ContentAuthenticity.Benchmarks.csproj && dotnet tool restore
+
+      - name: Build benchmarks
+        run: dotnet build benchmarks/ContentAuthenticity.Benchmarks.csproj --configuration Release --no-restore
+
+      # The runner exits non-zero when a benchmark fails to build, validate or run, or when no benchmark matches.
+      - name: Run benchmarks
+        run: dotnet run --configuration Release --no-build --project benchmarks/ContentAuthenticity.Benchmarks.csproj -- --filter '*' --job short --artifacts "$BENCHMARK_ARTIFACTS"
+
+      - name: Publish benchmark summary
+        if: always()
+        run: |
+          for report in "$BENCHMARK_ARTIFACTS"/results/*-report-github.md; do
+            if [ -f "$report" ]; then cat "$report" >> "$GITHUB_STEP_SUMMARY"; fi
+          done
+
+      - name: Upload benchmark reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: benchmarks-${{ matrix.platform }}-${{ matrix.arch }}
+          retention-days: 30
+          if-no-files-found: warn
+          path: ${{ env.BENCHMARK_ARTIFACTS }}
+
   build-musl:
     name: Build musl x64
     runs-on: ubuntu-latest
