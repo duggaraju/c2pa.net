@@ -31,7 +31,7 @@ public sealed partial class Reader : IDisposable
         {
             unsafe
             {
-                var reader = C2paBindings.reader_from_context(context);
+                var reader = C2paBindings.reader_from_context(context.Handle);
                 if (reader == null)
                 {
                     C2pa.CheckError();
@@ -101,7 +101,7 @@ public sealed partial class Reader : IDisposable
         {
             using var c2paStream = new StreamAdapter(stream);
             using var fragmentStream = new StreamAdapter(fragment);
-            fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+            fixed (byte* formatBytes = Utils.ToUtf8CString(format))
             {
                 Configure(C2paBindings.reader_with_fragment(Handle, (sbyte*)formatBytes, c2paStream, fragmentStream));
             }
@@ -117,7 +117,7 @@ public sealed partial class Reader : IDisposable
         unsafe
         {
             using var c2paStream = new StreamAdapter(stream);
-            fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+            fixed (byte* formatBytes = Utils.ToUtf8CString(format))
             {
                 Configure(C2paBindings.reader_with_stream(Handle, (sbyte*)formatBytes, c2paStream));
             }
@@ -144,7 +144,7 @@ public sealed partial class Reader : IDisposable
         unsafe
         {
             using var c2paStream = new StreamAdapter(stream);
-            fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+            fixed (byte* formatBytes = Utils.ToUtf8CString(format))
             fixed (byte* manifestBytes = manifest)
             {
                 Configure(C2paBindings.reader_with_manifest_data_and_stream(Handle, (sbyte*)formatBytes, c2paStream, manifestBytes, (nuint)manifest.Length));
@@ -238,7 +238,7 @@ public sealed partial class Reader : IDisposable
         unsafe
         {
             using var c2paStream = new StreamAdapter(stream);
-            fixed (byte* uriBytes = Encoding.UTF8.GetBytes(uri.ToString()))
+            fixed (byte* uriBytes = Utils.ToUtf8CString(uri.ToString()))
             {
                 var result = C2paBindings.reader_resource_to_stream(Handle, (sbyte*)uriBytes, c2paStream);
                 if (result < 0)

@@ -2,7 +2,7 @@
 
 namespace ContentAuthenticity;
 
-public sealed class GCHandleCollection : List<GCHandle>, IDisposable
+internal sealed class GCHandleCollection : List<GCHandle>, IDisposable
 {
     public GCHandle AddObject(object obj)
     {

@@ -33,7 +33,7 @@ public static partial class C2pa
     [ThreadStatic]
     private static string? fatalCallbackType;
 
-    public static void CheckError()
+    internal static void CheckError()
     {
         string err;
         unsafe
@@ -102,7 +102,7 @@ public static partial class C2pa
         fatalCallbackType = null;
     }
 
-    public static void SetError(string type, string message)
+    internal static void SetError(string type, string message)
     {
         unsafe
         {

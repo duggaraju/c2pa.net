@@ -66,7 +66,7 @@ internal sealed class Signer : IDisposable
         {
             referencedAssertionsArray = CreateNullTerminatedUtf8Array(referencedAssertions, out referencedAssertionPointers);
             rolesArray = CreateNullTerminatedUtf8Array(roles, out rolePointers);
-            fixed (byte* signatureTypeBytes = Encoding.UTF8.GetBytes(signatureType + '\0'))
+            fixed (byte* signatureTypeBytes = Utils.ToUtf8CString(signatureType))
             {
                 var combinedSigner = C2paBindings.identity_signer_create_with_credential_holder(
                     signer, (sbyte*)signatureTypeBytes, (nuint)reserveSize,
@@ -255,7 +255,7 @@ internal sealed class Signer : IDisposable
         unsafe
         {
             fixed (byte* dataPtr = data)
-            fixed (byte* keyPtr = Encoding.UTF8.GetBytes(privateKeyPem))
+            fixed (byte* keyPtr = Utils.ToUtf8CString(privateKeyPem))
             {
                 var sigPtr = C2paBindings.ed25519_sign(dataPtr, (nuint)data.Length, (sbyte*)keyPtr);
                 if (sigPtr == null)
@@ -325,8 +325,8 @@ internal sealed class Signer : IDisposable
 
     private static unsafe C2paSigner* CreateSigner(ICallbackSigner signer, out GCHandle handle)
     {
-        fixed (byte* certs = Encoding.UTF8.GetBytes(signer.Certs))
-        fixed (byte* taUrl = signer.TimeAuthorityUrl == null ? null : Encoding.UTF8.GetBytes(signer.TimeAuthorityUrl.OriginalString))
+        fixed (byte* certs = Utils.ToUtf8CString(signer.Certs))
+        fixed (byte* taUrl = signer.TimeAuthorityUrl == null ? null : Utils.ToUtf8CString(signer.TimeAuthorityUrl.OriginalString))
         {
             handle = GCHandle.Alloc(signer);
             var c2paSigner = C2paBindings.signer_create((void*)(nint)handle, &Sign, signer.Alg, (sbyte*)certs, (sbyte*)taUrl);
@@ -342,10 +342,10 @@ internal sealed class Signer : IDisposable
     private static unsafe C2paSigner* CreateSignerFromInfo(SignerInfo signerInfo)
     {
         var algName = signerInfo.Alg.ToString().ToLowerInvariant();
-        fixed (byte* algBytes = Encoding.UTF8.GetBytes(algName))
-        fixed (byte* certBytes = Encoding.UTF8.GetBytes(signerInfo.Certs))
-        fixed (byte* keyBytes = Encoding.UTF8.GetBytes(signerInfo.PrivateKey))
-        fixed (byte* taBytes = signerInfo.TimeAuthorityUrl == null ? null : Encoding.UTF8.GetBytes(signerInfo.TimeAuthorityUrl.OriginalString))
+        fixed (byte* algBytes = Utils.ToUtf8CString(algName))
+        fixed (byte* certBytes = Utils.ToUtf8CString(signerInfo.Certs))
+        fixed (byte* keyBytes = Utils.ToUtf8CString(signerInfo.PrivateKey))
+        fixed (byte* taBytes = signerInfo.TimeAuthorityUrl == null ? null : Utils.ToUtf8CString(signerInfo.TimeAuthorityUrl.OriginalString))
         {
             var info = new C2paSignerInfo
             {

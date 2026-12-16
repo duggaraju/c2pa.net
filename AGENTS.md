@@ -47,7 +47,8 @@ Key design patterns:
 
 ## Conventions
 
-- **Namespace**: `ContentAuthenticity` for public API; `ContentAuthenticity.Bindings` for generated P/Invoke layer
+- **Namespace**: `ContentAuthenticity` for public API; `ContentAuthenticity.Bindings` for the internal generated P/Invoke layer. ClangSharp emits bindings as `internal`; native enums used in public signatures are listed as `PublicNativeEnum` items in `lib/ContentAuthenticity.csproj` and generated public in `ContentAuthenticity`
+- **Native strings**: pass managed strings to native APIs with `Utils.ToUtf8CString` (NUL-terminated UTF-8), not `Encoding.UTF8.GetBytes`
 - **Unsafe code**: All native interop uses `unsafe` blocks with pointer types; classes that own native handles implement `IDisposable`
 - **File header**: `// Copyright (c) All Contributors. All Rights Reserved. Licensed under the MIT License (MIT). See License.md in the repository root for more information.`
 - **Target framework**: .NET 10.0 only (`net10.0`)
