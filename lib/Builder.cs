@@ -33,7 +33,7 @@ public partial class Builder : IDisposable
         {
             unsafe
             {
-                var builder = C2paBindings.builder_from_context(context);
+                var builder = C2paBindings.builder_from_context(context.Handle);
                 if (builder == null)
                 {
                     C2pa.CheckError();
@@ -48,11 +48,6 @@ public partial class Builder : IDisposable
             throw;
         }
         this.context = context;
-    }
-
-    public static unsafe implicit operator C2paBuilder*(Builder builder)
-    {
-        return builder.Handle;
     }
 
     public void Dispose()
@@ -89,7 +84,7 @@ public partial class Builder : IDisposable
 
     public Builder WithDefinition(string manifest)
     {
-        var bytes = Encoding.UTF8.GetBytes(manifest);
+        var bytes = Utils.ToUtf8CString(manifest);
         unsafe
         {
             fixed (byte* p = bytes)
@@ -153,7 +148,7 @@ public partial class Builder : IDisposable
         using var outputStream = new StreamAdapter(dest);
         unsafe
         {
-            fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+            fixed (byte* formatBytes = Utils.ToUtf8CString(format))
             {
                 byte* manifest = null;
                 using var wrappedSigner = signer == null ? null : new Signer(signer);
@@ -205,7 +200,7 @@ public partial class Builder : IDisposable
         using StreamAdapter resourceStream = new(stream);
         unsafe
         {
-            fixed (byte* identifierBytes = Encoding.UTF8.GetBytes(identifier))
+            fixed (byte* identifierBytes = Utils.ToUtf8CString(identifier))
             {
                 var ret = C2paBindings.builder_add_resource(Handle, (sbyte*)identifierBytes, resourceStream);
                 if (ret == -1)
@@ -240,7 +235,7 @@ public partial class Builder : IDisposable
     {
         unsafe
         {
-            fixed (byte* pathBytes = Encoding.UTF8.GetBytes(path))
+            fixed (byte* pathBytes = Utils.ToUtf8CString(path))
             {
                 var ret = C2paBindings.builder_set_base_path(Handle, (sbyte*)pathBytes);
                 if (ret == -1)
@@ -253,7 +248,7 @@ public partial class Builder : IDisposable
     {
         unsafe
         {
-            fixed (byte* urlBytes = Encoding.UTF8.GetBytes(uri.ToString()))
+            fixed (byte* urlBytes = Utils.ToUtf8CString(uri.ToString()))
             {
                 var ret = C2paBindings.builder_set_remote_url(Handle, (sbyte*)urlBytes);
                 if (ret == -1)
@@ -290,7 +285,7 @@ public partial class Builder : IDisposable
             ArgumentNullException.ThrowIfNull(value);
             unsafe
             {
-                fixed (byte* labelBytes = Encoding.UTF8.GetBytes(value))
+                fixed (byte* labelBytes = Utils.ToUtf8CString(value))
                 {
                     var ret = C2paBindings.builder_set_label(Handle, (sbyte*)labelBytes);
                     if (ret == -1)
@@ -313,7 +308,7 @@ public partial class Builder : IDisposable
     /// </summary>
     public void AddAction(string actionJson)
     {
-        var actionBytes = Encoding.UTF8.GetBytes(actionJson);
+        var actionBytes = Utils.ToUtf8CString(actionJson);
         unsafe
         {
             fixed (byte* json = actionBytes)
@@ -334,8 +329,8 @@ public partial class Builder : IDisposable
     public void AddIngredient(string ingredientJson, string ingredientFormat, Stream stream)
     {
         using var c2paStream = new StreamAdapter(stream);
-        var jsonBytes = Encoding.UTF8.GetBytes(ingredientJson);
-        var formatBytes = Encoding.UTF8.GetBytes(ingredientFormat);
+        var jsonBytes = Utils.ToUtf8CString(ingredientJson);
+        var formatBytes = Utils.ToUtf8CString(ingredientFormat);
         unsafe
         {
             fixed (byte* format = formatBytes)
@@ -375,7 +370,7 @@ public partial class Builder : IDisposable
         using var c2paStream = new StreamAdapter(stream);
         unsafe
         {
-            fixed (byte* idBytes = Encoding.UTF8.GetBytes(ingredientId))
+            fixed (byte* idBytes = Utils.ToUtf8CString(ingredientId))
             {
                 var ret = C2paBindings.builder_write_ingredient_archive(Handle, (sbyte*)idBytes, c2paStream);
                 if (ret == -1)
@@ -392,7 +387,7 @@ public partial class Builder : IDisposable
     {
         unsafe
         {
-            fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+            fixed (byte* formatBytes = Utils.ToUtf8CString(format))
             {
                 var ret = C2paBindings.builder_needs_placeholder(Handle, (sbyte*)formatBytes);
                 if (ret == -1)
@@ -410,7 +405,7 @@ public partial class Builder : IDisposable
         unsafe
         {
             C2paHashType hashType;
-            fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+            fixed (byte* formatBytes = Utils.ToUtf8CString(format))
             {
                 var ret = C2paBindings.builder_hash_type(Handle, (sbyte*)formatBytes, &hashType);
                 if (ret == -1)
@@ -434,7 +429,7 @@ public partial class Builder : IDisposable
     {
         unsafe
         {
-            fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+            fixed (byte* formatBytes = Utils.ToUtf8CString(format))
             {
                 byte* manifest = null;
                 var ret = C2paBindings.builder_placeholder(Handle, (sbyte*)formatBytes, &manifest);
@@ -459,7 +454,7 @@ public partial class Builder : IDisposable
     {
         unsafe
         {
-            fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format + '\0'))
+            fixed (byte* formatBytes = Utils.ToUtf8CString(format))
             fixed (byte* manifestBytes = manifest)
             {
                 byte* result = null;
@@ -500,7 +495,7 @@ public partial class Builder : IDisposable
         {
             unsafe
             {
-                fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+                fixed (byte* formatBytes = Utils.ToUtf8CString(format))
                 {
                     byte* manifest = null;
                     var ret = C2paBindings.builder_sign_embeddable(Handle, (sbyte*)formatBytes, &manifest);
@@ -591,7 +586,7 @@ public partial class Builder : IDisposable
         using var c2paStream = new StreamAdapter(stream);
         unsafe
         {
-            fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+            fixed (byte* formatBytes = Utils.ToUtf8CString(format))
             {
                 var ret = C2paBindings.builder_update_hash_from_stream(Handle, (sbyte*)formatBytes, c2paStream);
                 if (ret == -1)

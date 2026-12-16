@@ -4,7 +4,7 @@ namespace ContentAuthenticity;
 
 public static class JsonExtensions
 {
-    public class AssertionTypeConverter : JsonConverter<Assertion>
+    internal sealed class AssertionTypeConverter : JsonConverter<Assertion>
     {
         public override Assertion? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {

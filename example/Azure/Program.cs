@@ -2,7 +2,6 @@
 
 using Azure.Identity;
 using ContentAuthenticity;
-using ContentAuthenticity.Bindings;
 
 namespace C2paSample;
 
