@@ -4,6 +4,7 @@ using Azure;
 using Azure.CodeSigning;
 using Azure.CodeSigning.Models;
 using Azure.Core;
+using ContentAuthenticity;
 using ContentAuthenticity.Bindings;
 using Moq;
 using System.Text;
