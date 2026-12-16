@@ -204,6 +204,12 @@ class Program
             Required = true
         };
 
+        var forceOption = new Option<bool>(
+            "--force", "-f")
+        {
+            Description = "Overwrite the output file if it already exists"
+        };
+
         var manifestOption = new Option<FileInfo>(
             "--manifest", "-m"
             )
@@ -274,6 +280,7 @@ class Program
 
         signCommand.Add(inputOption);
         signCommand.Add(outputOption);
+        signCommand.Add(forceOption);
         signCommand.Add(manifestOption);
         signCommand.Add(certOption);
         signCommand.Add(keyOption);
@@ -283,6 +290,7 @@ class Program
         {
             var input = result.GetRequiredValue(inputOption);
             var output = result.GetRequiredValue(outputOption);
+            var force = result.GetValue(forceOption);
             var manifestFile = result.GetRequiredValue(manifestOption);
             var keyFile = result.GetRequiredValue(keyOption);
             var certFile = result.GetRequiredValue(certOption);
@@ -304,7 +312,7 @@ class Program
             contextBuilder.SetSigner(signer);
             using var context = contextBuilder.Build();
             using var builder = new Builder(context).WithDefinition(manifest);
-            builder.Sign(input.FullName, output.FullName);
+            builder.Sign(input.FullName, output.FullName, overwrite: force);
             FinishProgressLine();
 
             Console.WriteLine($"Successfully signed file: {output.FullName}");
