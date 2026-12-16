@@ -9,7 +9,16 @@ namespace ContentAuthenticity;
 
 public sealed class C2paSettings : IDisposable
 {
-    internal readonly unsafe Bindings.C2paSettings* handle;
+    private unsafe Bindings.C2paSettings* handle;
+
+    internal unsafe Bindings.C2paSettings* Handle
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(handle == null, this);
+            return handle;
+        }
+    }
 
     /// <summary>
     /// Allocates a new, empty native settings object.
@@ -40,7 +49,7 @@ public sealed class C2paSettings : IDisposable
             fixed (byte* s = Encoding.UTF8.GetBytes(contents))
             fixed (byte* f = Encoding.UTF8.GetBytes(format))
             {
-                var ret = C2paBindings.settings_update_from_string(handle, (sbyte*)s, (sbyte*)f);
+                var ret = C2paBindings.settings_update_from_string(Handle, (sbyte*)s, (sbyte*)f);
                 if (ret != 0)
                     C2pa.CheckError();
             }
@@ -62,7 +71,7 @@ public sealed class C2paSettings : IDisposable
             fixed (byte* p = Encoding.UTF8.GetBytes(path))
             fixed (byte* v = Encoding.UTF8.GetBytes(value))
             {
-                var ret = C2paBindings.settings_set_value(handle, (sbyte*)p, (sbyte*)v);
+                var ret = C2paBindings.settings_set_value(Handle, (sbyte*)p, (sbyte*)v);
                 if (ret != 0)
                     C2pa.CheckError();
             }
@@ -73,7 +82,10 @@ public sealed class C2paSettings : IDisposable
     {
         unsafe
         {
+            if (handle == null)
+                return;
             var r = C2paBindings.free(handle);
+            handle = null;
             if (r != 0)
                 C2pa.CheckError();
         }

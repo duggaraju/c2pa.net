@@ -70,6 +70,28 @@ If configuring a reader with an asset or a builder with a definition or archive
 throws `C2paException`, the native call has consumed its handle. Dispose the
 wrapper as usual (including with `using`), and create a new one to retry.
 
+#### Lifetimes and callback failures
+
+- `Dispose` is idempotent on `Context`, `ContextBuilder`, `Reader`, `Builder`
+  and `C2paSettings`. Using a disposed or consumed wrapper throws
+  `ObjectDisposedException`.
+- Readers and builders keep the context's callbacks (signer, progress, HTTP
+  resolver) alive, so you can dispose the context, its readers and its
+  builders in any order. The callbacks are released once all of them are
+  disposed.
+- Exceptions thrown by your streams, signers, progress callback or HTTP
+  resolver never cross into native code. When such an exception makes the
+  operation fail, the resulting `C2paException` carries it as
+  `InnerException`. A progress callback that throws cancels the operation.
+- A stream, signer or progress exception always fails the operation, even
+  when the native SDK recovers from it. Without this, a failed read while
+  hashing would be reported as a data-hash mismatch. A reader, or a builder
+  whose state the failed callback changed, is released and later use throws
+  `ObjectDisposedException`.
+- HTTP resolver failures are best-effort because some fetches, such as OCSP,
+  are optional. They fail the operation only when the SDK cannot continue
+  without the fetched data.
+
 ### Create a typed manifest definition and sign an asset
 
 ```csharp

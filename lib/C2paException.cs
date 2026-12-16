@@ -3,7 +3,7 @@
 namespace ContentAuthenticity;
 
 [Serializable]
-public class C2paException(string type, string message) : Exception(message)
+public class C2paException(string type, string message, Exception? innerException = null) : Exception(message, innerException)
 {
     public readonly string Type = type;
 }
