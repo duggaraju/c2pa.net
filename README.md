@@ -444,7 +444,34 @@ dotnet test
 dotnet test --verbosity normal
 ```
 
-### 5. Run Example
+Unit-test runs never launch benchmarks.
+
+### 5. Run Benchmarks
+
+Benchmarks live in the standalone `benchmarks/` BenchmarkDotNet project and
+must run in Release:
+
+```bash
+# Run every benchmark
+dotnet run --configuration Release --project benchmarks/ContentAuthenticity.Benchmarks.csproj -- --filter '*'
+
+# Run one category: Reader, Builder or ExpectedFailure
+dotnet run --configuration Release --project benchmarks/ContentAuthenticity.Benchmarks.csproj -- --anyCategories Reader
+
+# List benchmarks without running them
+dotnet run --configuration Release --project benchmarks/ContentAuthenticity.Benchmarks.csproj -- --list flat
+```
+
+Reader and Builder benchmarks use known-good fixtures, validate them during
+setup and fail on any native error. `ExpectedFailure` benchmarks time
+intentional error paths and fail if the expected error does not occur. Reports,
+including time and allocations, are written to `artifacts/benchmarks/` by
+default; pass `--artifacts <dir>` to change it. The command exits non-zero when
+any benchmark fails to build, validate or run, or when the filter matches no
+benchmarks. CI runs a short job on native Linux x64 and Windows x64 runners and
+uploads the reports as artifacts.
+
+### 6. Run Example
 
 ```bash
 # Navigate to the example CLI project
@@ -453,7 +480,7 @@ cd example/Cli
 # Run the example
 dotnet run
 ```
-### 6. Package
+### 7. Package
 
 Create a nuget package for publishing.
 
@@ -525,6 +552,7 @@ published output before uploading it.
 
 - `lib/` - Main .NET bindings library (ContentAuthenticity.Bindings)
 - `tests/` - Unit and integration tests
+- `benchmarks/` - BenchmarkDotNet performance benchmarks
 - `example/` - Example CLI application demonstrating usage
 - `generator/` - Code generator for creating .NET bindings from Rust
 - `c2pa-rs/` - Git submodule containing the Rust c2pa library

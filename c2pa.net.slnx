@@ -3,6 +3,7 @@
     <Project Path="example/Azure/Azure.csproj" />
     <Project Path="example/Cli/Cli.csproj" />
   </Folder>
+  <Project Path="benchmarks/ContentAuthenticity.Benchmarks.csproj" />
   <Project Path="lib/ContentAuthenticity.csproj" />
   <Project Path="tests/ContentAuthenticity.Tests.csproj" />
 </Solution>
