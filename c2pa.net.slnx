@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/example/">
     <Project Path="example/Azure/Azure.csproj" />
+    <Project Path="example/Azure.Tests/Azure.Tests.csproj" />
     <Project Path="example/Cli/Cli.csproj" />
   </Folder>
   <Project Path="lib/ContentAuthenticity.csproj" />
