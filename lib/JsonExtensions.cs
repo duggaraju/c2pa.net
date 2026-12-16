@@ -46,9 +46,14 @@ public static class JsonExtensions
     }
 
     /// <summary>
-    /// Creates the options used to serialize the library's models. In trimmed and NativeAOT
-    /// applications only ContentAuthenticity model types and common JSON value types are supported.
+    /// Creates a new, mutable copy of the options used to serialize the library's models. In trimmed
+    /// and NativeAOT applications only ContentAuthenticity model types and common JSON value types are supported.
     /// </summary>
+    /// <remarks>
+    /// System.Text.Json caches serialization metadata per options instance, so reuse the returned
+    /// instance rather than calling this method for every operation. <see cref="FromJson{T}(string)"/>
+    /// and <see cref="ToJson{T}(T, bool)"/> already use shared, read-only instances.
+    /// </remarks>
     public static JsonSerializerOptions JsonSerializerOptions(bool indented = true)
     {
         var options = new JsonSerializerOptions
@@ -84,13 +89,31 @@ public static class JsonExtensions
             options.Converters.Add(converter);
     }
 
-    /// <summary>Deserializes <paramref name="json"/> with <see cref="JsonSerializerOptions(bool)"/>.</summary>
+    // Shared by FromJson and ToJson so metadata is built once per process instead of on every call.
+    // Read-only options are safe for concurrent use; the converters are stateless.
+    private static class SharedOptions
+    {
+        public static readonly JsonSerializerOptions Indented = CreateReadOnly(indented: true);
+        public static readonly JsonSerializerOptions Compact = CreateReadOnly(indented: false);
+
+        private static JsonSerializerOptions CreateReadOnly(bool indented)
+        {
+            var options = JsonSerializerOptions(indented);
+            options.MakeReadOnly();
+            return options;
+        }
+    }
+
+    /// <summary>
+    /// Deserializes <paramref name="json"/> into a new object graph with the options returned by
+    /// <see cref="JsonSerializerOptions(bool)"/>. Safe to call concurrently.
+    /// </summary>
     /// <exception cref="NotSupportedException">
     /// <typeparamref name="T"/> is not a library model type and reflection-based serialization is disabled.
     /// </exception>
     public static T FromJson<T>(this string json)
     {
-        return JsonSerializer.Deserialize(json, JsonTypeInfoSerializer.GetTypeInfo<T>(JsonSerializerOptions())) ?? throw new JsonException("Failed to deserialize JSON.");
+        return JsonSerializer.Deserialize(json, JsonTypeInfoSerializer.GetTypeInfo<T>(SharedOptions.Indented)) ?? throw new JsonException("Failed to deserialize JSON.");
     }
 
     public static Type GetAssertionTypeFromLabel(string label)
@@ -113,9 +136,13 @@ public static class JsonExtensions
         };
     }
 
-    /// <summary>Serializes <paramref name="obj"/> with <see cref="JsonSerializerOptions(bool)"/>.</summary>
+    /// <summary>
+    /// Serializes <paramref name="obj"/> with the options returned by <see cref="JsonSerializerOptions(bool)"/>.
+    /// Safe to call concurrently, provided <paramref name="obj"/> is not modified at the same time.
+    /// </summary>
     /// <exception cref="NotSupportedException">
     /// <typeparamref name="T"/> is not a library model type and reflection-based serialization is disabled.
     /// </exception>
-    public static string ToJson<T>(this T obj, bool indented = true) => JsonSerializer.Serialize(obj, JsonTypeInfoSerializer.GetTypeInfo<T>(JsonSerializerOptions(indented)));
+    public static string ToJson<T>(this T obj, bool indented = true) =>
+        JsonSerializer.Serialize(obj, JsonTypeInfoSerializer.GetTypeInfo<T>(indented ? SharedOptions.Indented : SharedOptions.Compact));
 }
