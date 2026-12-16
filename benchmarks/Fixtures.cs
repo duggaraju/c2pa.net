@@ -8,7 +8,10 @@ internal static class Fixtures
 {
     public const string JpegFormat = "image/jpeg";
 
+    // C.jpg has one manifest (about 5 KB of JSON); exp-test1.png has six (about 94 KB).
     public const string SignedJpeg = "C.jpg";
+
+    public const string LargeManifestPng = "exp-test1.png";
 
     public const string UnsignedJpeg = "no_manifest.jpg";
 

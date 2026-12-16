@@ -4,21 +4,27 @@ using BenchmarkDotNet.Attributes;
 
 namespace ContentAuthenticity.Benchmarks;
 
+/// <summary>
+/// Opens a new reader for each operation, so <see cref="ReadStore"/> measures first store access.
+/// </summary>
 [BenchmarkCategory("Reader")]
 public class ReaderBenchmarks
 {
     private byte[] asset = [];
     private Context context = null!;
 
+    [Params(Fixtures.SignedJpeg, Fixtures.LargeManifestPng)]
+    public string Asset { get; set; } = Fixtures.SignedJpeg;
+
     [GlobalSetup]
     public void Setup()
     {
-        asset = Fixtures.Read(Fixtures.SignedJpeg);
+        asset = Fixtures.Read(Asset);
         context = new Context();
 
         using var reader = Open();
         if (reader.Store.ActiveManifest is null)
-            throw new InvalidOperationException($"{Fixtures.SignedJpeg} must contain an active manifest.");
+            throw new InvalidOperationException($"{Asset} must contain an active manifest.");
     }
 
     [GlobalCleanup]
@@ -38,5 +44,5 @@ public class ReaderBenchmarks
         return reader.Store;
     }
 
-    private Reader Open() => new Reader(context).WithStream(new MemoryStream(asset, writable: false), Fixtures.JpegFormat);
+    private Reader Open() => new Reader(context).WithStream(new MemoryStream(asset, writable: false), Asset.GetMimeType());
 }

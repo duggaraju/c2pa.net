@@ -248,5 +248,13 @@ public sealed partial class Reader : IDisposable
         }
     }
 
+    /// <summary>
+    /// Reads <see cref="Json"/> from the native reader and deserializes it into a new
+    /// <see cref="ManifestStore"/> on every access. Store the result in a variable to reuse it.
+    /// </summary>
+    /// <remarks>
+    /// Each value is an independent snapshot. Changes to it don't affect the reader or other
+    /// snapshots, and it stays valid after the reader is reconfigured or disposed.
+    /// </remarks>
     public ManifestStore Store => Json.FromJson<ManifestStore>();
 }

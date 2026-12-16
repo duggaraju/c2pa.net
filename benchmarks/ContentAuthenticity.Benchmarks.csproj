@@ -14,7 +14,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\lib\ContentAuthenticity.csproj" />
-    <Content Include="..\c2pa-rs\sdk\tests\fixtures\C.jpg;..\c2pa-rs\sdk\tests\fixtures\no_manifest.jpg">
+    <Content Include="..\c2pa-rs\sdk\tests\fixtures\C.jpg;..\c2pa-rs\sdk\tests\fixtures\exp-test1.png;..\c2pa-rs\sdk\tests\fixtures\no_manifest.jpg">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>fixtures\%(Filename)%(Extension)</Link>
       <Visible>false</Visible>
