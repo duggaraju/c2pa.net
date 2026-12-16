@@ -18,6 +18,7 @@ This document describes the GitHub Actions workflows and automation setup for th
 - Multi-platform builds (Windows, Linux, macOS)
 - Rust and .NET dependency caching
 - Automated testing with coverage reports
+- BenchmarkDotNet runs on native Linux x64 and Windows x64 runners, with reports uploaded as artifacts
 - NuGet package creation
 - Security scanning with Trivy
 - Code quality checks (formatting, linting)
