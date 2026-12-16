@@ -102,27 +102,18 @@ public sealed class ContextBuilder : IDisposable
         return this;
     }
 
-    /// <summary>
-    /// Attaches a progress callback to the context builder.
-    /// The callback receives the current phase along with the current and total
-    /// progress values, and should return non-zero to continue or 0 to cancel.
-    /// </summary>
-    public ContextBuilder SetProgressCallback(Func<C2paProgressPhase, uint, uint, int> callback)
+    // Every context gets a progress callback that forwards checkpoints to the operation running on the calling
+    // thread, so each operation sees only its own progress reporter and cancellation token.
+    private unsafe void SetProgressDispatcher(ContextState state)
     {
-        EnsureNotBuilt();
-
-        var progressHandle = handles.AddObject(callback);
-
-        unsafe
+        var dispatcherHandle = handles.AddObject(state);
+        var ret = C2paBindings.context_builder_set_progress_callback(builder, (void*)GCHandle.ToIntPtr(dispatcherHandle), &OnProgress);
+        if (ret != 0)
         {
-            var ret = C2paBindings.context_builder_set_progress_callback(builder, (void*)(nint)progressHandle, &OnProgress);
-            if (ret == -1)
-            {
-                handles.RemoveAndFree(progressHandle);
-                C2pa.CheckError();
-            }
+            handles.RemoveAndFree(dispatcherHandle);
+            C2pa.CheckError();
+            throw new InvalidOperationException("Failed to set the progress callback.");
         }
-        return this;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -130,12 +121,12 @@ public sealed class ContextBuilder : IDisposable
     {
         try
         {
-            var callback = (Func<C2paProgressPhase, uint, uint, int>)GCHandle.FromIntPtr((nint)context).Target!;
-            return callback(phase, current, total);
+            var state = (ContextState)GCHandle.FromIntPtr((nint)context).Target!;
+            return Operation.OnProgress(state, phase, current, total);
         }
         catch (Exception ex)
         {
-            // Zero cancels the operation; the exception becomes the C2paException's inner exception.
+            // Zero stops the operation; the exception becomes the C2paException's inner exception.
             C2pa.ReportCallbackException(ex);
             return 0;
         }
@@ -170,19 +161,32 @@ public sealed class ContextBuilder : IDisposable
     /// </summary>
     public Context Build()
     {
-        EnsureNotBuilt();
+        var contextHandles = new GCHandleCollection();
         unsafe
         {
-            var ctx = C2paBindings.context_builder_build(builder);
-            // The native call consumes the builder regardless of success.
-            builder = null;
-            if (ctx == null)
-            {
-                C2pa.CheckError();
-            }
-
-            return new Context(ctx, handles);
+            var ctx = BuildNative(contextHandles, out var state);
+            return new Context(ctx, contextHandles, state);
         }
+    }
+
+    // Builds the native context and moves the callback handles it uses into contextHandles.
+    internal unsafe C2paContext* BuildNative(GCHandleCollection contextHandles, out ContextState state)
+    {
+        EnsureNotBuilt();
+        state = new ContextState();
+        SetProgressDispatcher(state);
+
+        var ctx = C2paBindings.context_builder_build(builder);
+        // The native call consumes the builder regardless of success.
+        builder = null;
+        if (ctx == null)
+        {
+            C2pa.CheckError();
+            throw new InvalidOperationException("Failed to build context.");
+        }
+
+        contextHandles.Transfer(handles);
+        return ctx;
     }
 
     public void Dispose()

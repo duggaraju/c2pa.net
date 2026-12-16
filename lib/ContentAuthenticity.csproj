@@ -61,6 +61,9 @@
     <DeprecatedNativeApi Include="c2pa_signer_from_settings" />
     <DeprecatedNativeApi Include="c2pa_signer_free" />
     <DeprecatedNativeApi Include="c2pa_signature_free" />
+    <!-- Superseded by the managed wrappers: every context is built with ContextBuilder so it carries the progress and cancellation dispatcher. -->
+    <DeprecatedNativeApi Include="c2pa_context_new" />
+    <DeprecatedNativeApi Include="c2pa_reader_new" />
     <BindingsPlatform Include="win-x64">
       <CargoTarget>x86_64-pc-windows-msvc</CargoTarget>
       <NativeLibrary>c2pa_c.dll</NativeLibrary>
