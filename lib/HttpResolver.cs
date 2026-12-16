@@ -5,8 +5,17 @@ namespace ContentAuthenticity;
 /// Resolves HTTP requests issued by the underlying c2pa library.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Requests are made synchronously on the thread running the operation, such as fetching a remote manifest
 /// while reading or a timestamp or OCSP response while signing.
+/// </para>
+/// <para>
+/// A resolver replaces the native HTTP client, so the native network settings don't apply to it and the SDK can't
+/// interrupt it. Implementations must enforce their own host policy, timeout and response size limit, as
+/// <see cref="HttpResolver"/> does with <see cref="HttpResolverOptions"/>. Exceptions are best-effort failures:
+/// the operation fails, with the exception as the <see cref="Exception.InnerException"/> of its
+/// <see cref="C2paException"/>, only when the SDK can't continue without the response.
+/// </para>
 /// </remarks>
 public interface IHttpResolver
 {
@@ -35,69 +44,196 @@ public sealed class HttpResolverResponse
 }
 
 /// <summary>
-/// Resolves HTTP requests issued by the underlying c2pa library using an <see cref="System.Net.Http.HttpClient"/>.
+/// Resolves HTTP requests issued by the underlying c2pa library using an <see cref="System.Net.Http.HttpClient"/>
+/// and the network policy in <see cref="HttpResolverOptions"/>.
 /// </summary>
+/// <remarks>
+/// Policy violations throw <see cref="HttpResolverPolicyException"/>, a request that exceeds
+/// <see cref="HttpResolverOptions.RequestTimeout"/> or the client's own timeout throws <see cref="TimeoutException"/>,
+/// and a canceled operation throws <see cref="OperationCanceledException"/> carrying the operation's token.
+/// </remarks>
 public sealed class HttpResolver : IHttpResolver, IDisposable
 {
+    private const int MinimumBufferSize = 16 * 1024;
+
+    // Credentials must not follow a redirect to another origin. Host is recomputed for the target.
+    private static readonly string[] RedirectDroppedHeaders = ["Host", "Authorization", "Cookie", "Proxy-Authorization"];
+
     private readonly HttpClient httpClient;
     private readonly bool ownsClient;
+    private readonly HttpResolverPolicy policy;
+    private volatile bool disposed;
 
     /// <summary>
-    /// Creates a new <see cref="HttpResolver"/> using a default <see cref="System.Net.Http.HttpClient"/>.
+    /// Creates a new <see cref="HttpResolver"/> with the default <see cref="HttpResolverOptions"/>, using a client that
+    /// the resolver owns.
     /// </summary>
     public HttpResolver()
-        : this(new HttpClient(), ownsClient: true)
+        : this(new HttpResolverOptions())
     {
     }
 
     /// <summary>
-    /// Creates a new <see cref="HttpResolver"/> using the supplied <see cref="System.Net.Http.HttpClient"/>.
-    /// The resolver does not take ownership of the client.
+    /// Creates a new <see cref="HttpResolver"/> with <paramref name="options"/>, using a client that the resolver owns
+    /// and disposes. The client doesn't follow redirects itself, so the resolver validates each one.
     /// </summary>
-    public HttpResolver(HttpClient httpClient)
-        : this(httpClient, ownsClient: false)
+    public HttpResolver(HttpResolverOptions options)
     {
+        policy = new HttpResolverPolicy(options);
+        httpClient = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false })
+        {
+            Timeout = Timeout.InfiniteTimeSpan,
+        };
+        ownsClient = true;
     }
 
-    private HttpResolver(HttpClient httpClient, bool ownsClient)
+    /// <summary>
+    /// Creates a new <see cref="HttpResolver"/> using the supplied <see cref="System.Net.Http.HttpClient"/>, which the
+    /// resolver doesn't dispose. The client's handler must support synchronous sends, as
+    /// <see cref="SocketsHttpHandler"/> does for HTTP/1.1, and its own timeout applies as well as
+    /// <see cref="HttpResolverOptions.RequestTimeout"/>.
+    /// </summary>
+    /// <param name="httpClient">The client to send requests with.</param>
+    /// <param name="options">The network policy, or <see langword="null"/> for the defaults.</param>
+    public HttpResolver(HttpClient httpClient, HttpResolverOptions? options = null)
     {
+        ArgumentNullException.ThrowIfNull(httpClient);
+        policy = new HttpResolverPolicy(options ?? new HttpResolverOptions());
         this.httpClient = httpClient;
-        this.ownsClient = ownsClient;
+        ownsClient = false;
     }
 
     public HttpResolverResponse Resolve(HttpResolverRequest request, CancellationToken cancellationToken)
     {
-        using var message = BuildRequest(request);
-        using var result = httpClient.Send(message, HttpCompletionOption.ResponseContentRead, cancellationToken);
+        ArgumentNullException.ThrowIfNull(request);
+        ObjectDisposedException.ThrowIf(disposed, this);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        byte[] bodyBytes;
-        using (var ms = new MemoryStream())
+        using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutSource.CancelAfter(policy.RequestTimeout);
+        var token = timeoutSource.Token;
+        try
         {
-            result.Content.CopyTo(ms, context: null, cancellationToken: cancellationToken);
-            bodyBytes = ms.ToArray();
+            return Send(request, token);
         }
-
-        return new HttpResolverResponse
+        catch (Exception ex) when ((ex is OperationCanceledException or HttpRequestException or IOException or ObjectDisposedException)
+            && token.IsCancellationRequested)
         {
-            Status = (int)result.StatusCode,
-            Body = bodyBytes
-        };
+            // The response is disposed to stop a read when the token is canceled, so a canceled read can fail in several ways.
+            if (cancellationToken.IsCancellationRequested)
+                throw new OperationCanceledException($"The request to {HttpResolverPolicy.Describe(request.Url)} was canceled.", ex, cancellationToken);
+            throw new TimeoutException($"The request to {HttpResolverPolicy.Describe(request.Url)} did not complete within {policy.RequestTimeout}.", ex);
+        }
+        catch (OperationCanceledException ex)
+        {
+            throw new TimeoutException($"The request to {HttpResolverPolicy.Describe(request.Url)} timed out.", ex);
+        }
     }
 
     public void Dispose()
     {
+        if (disposed)
+            return;
+
+        disposed = true;
         if (ownsClient)
             httpClient.Dispose();
     }
 
-    private static HttpRequestMessage BuildRequest(HttpResolverRequest request)
+    private HttpResolverResponse Send(HttpResolverRequest request, CancellationToken token)
     {
-        var message = new HttpRequestMessage(new HttpMethod(request.Method), request.Url);
+        var url = request.Url;
+        var headers = request.Headers;
+        policy.EnsureRequestAllowed(url);
 
-        if (request.Body is { Length: > 0 })
-            message.Content = new ReadOnlyMemoryContent(request.Body);
+        for (int redirects = 0; ; redirects++)
+        {
+            using var message = BuildRequest(request.Method, url, headers, request.Body);
+            using var response = httpClient.Send(message, HttpCompletionOption.ResponseHeadersRead, token);
 
-        foreach (var (name, value) in request.Headers)
+            if (GetRedirectTarget(url, response) is { } target)
+            {
+                policy.EnsureRedirectAllowed(url, target);
+                if (redirects == HttpResolverOptions.MaxRedirects)
+                    throw HttpResolverPolicy.Violation(HttpResolverPolicyViolation.TooManyRedirects, url, $"The request to {HttpResolverPolicy.Describe(request.Url)} was redirected more than {HttpResolverOptions.MaxRedirects} times.");
+
+                url = target;
+                headers = headers
+                    .Where(header => !RedirectDroppedHeaders.Contains(header.Key, StringComparer.OrdinalIgnoreCase))
+                    .ToDictionary(header => header.Key, header => header.Value);
+                continue;
+            }
+
+            // A read blocked on the network doesn't observe the token, so disposing the response stops it.
+            using var registration = token.Register(static state => ((HttpResponseMessage)state!).Dispose(), response);
+            return new HttpResolverResponse
+            {
+                Status = (int)response.StatusCode,
+                Body = ReadBody(response, url, token),
+            };
+        }
+    }
+
+    private static Uri? GetRedirectTarget(Uri url, HttpResponseMessage response)
+    {
+        int status = (int)response.StatusCode;
+        if (status is < 300 or > 399 || response.Headers.Location is not { } location)
+            return null;
+
+        return location.IsAbsoluteUri ? location : new Uri(url, location);
+    }
+
+    private byte[] ReadBody(HttpResponseMessage response, Uri url, CancellationToken token)
+    {
+        int limit = policy.MaxResponseBytes;
+        long? declared = response.Content.Headers.ContentLength;
+        if (declared > limit)
+            throw TooLarge(url, limit, $"declares {declared} bytes, more");
+
+        using var stream = response.Content.ReadAsStream(token);
+
+        // Content-Length only sizes the first buffer; the limit is enforced on the bytes actually read.
+        var buffer = new byte[declared is long length ? (int)length : Math.Min(MinimumBufferSize, limit)];
+        int count = 0;
+        while (true)
+        {
+            if (count == buffer.Length)
+            {
+                // Probe for more data before growing, so a body that matches its Content-Length is never copied.
+                int next = stream.ReadByte();
+                if (next < 0)
+                    return buffer;
+                if (count == limit)
+                    throw TooLarge(url, limit, "is longer");
+
+                Array.Resize(ref buffer, (int)Math.Min(Math.Max(buffer.Length * 2L, MinimumBufferSize), limit));
+                buffer[count++] = (byte)next;
+                continue;
+            }
+
+            int read = stream.Read(buffer, count, buffer.Length - count);
+            if (read == 0)
+                return count == buffer.Length ? buffer : buffer[..count];
+            count += read;
+        }
+    }
+
+    private static HttpResolverPolicyException TooLarge(Uri url, int limit, string detail)
+    {
+        return HttpResolverPolicy.Violation(
+            HttpResolverPolicyViolation.ResponseTooLarge,
+            url,
+            $"The response from {HttpResolverPolicy.Describe(url)} {detail} than the {limit} byte limit.");
+    }
+
+    private static HttpRequestMessage BuildRequest(string method, Uri url, IReadOnlyDictionary<string, string> headers, byte[]? body)
+    {
+        var message = new HttpRequestMessage(new HttpMethod(method), url);
+
+        if (body is { Length: > 0 })
+            message.Content = new ReadOnlyMemoryContent(body);
+
+        foreach (var (name, value) in headers)
         {
             if (!message.Headers.TryAddWithoutValidation(name, value))
             {
