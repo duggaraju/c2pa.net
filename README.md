@@ -43,7 +43,8 @@ using var reader = new Reader(context).WithFile(assetPath);
 // Raw JSON (if you need it)
 string json = reader.Json;
 
-// Strongly-typed view of the manifest store
+// Strongly-typed view of the manifest store. Each access to Store parses the
+// JSON again into a new, independent snapshot, so keep it in a variable.
 ManifestStore store = reader.Store;
 
 Console.WriteLine($"Embedded: {reader.IsEmbedded}");
@@ -455,15 +456,18 @@ must run in Release:
 # Run every benchmark
 dotnet run --configuration Release --project benchmarks/ContentAuthenticity.Benchmarks.csproj -- --filter '*'
 
-# Run one category: Reader, Builder or ExpectedFailure
+# Run one category: Reader, ManifestStore, Builder or ExpectedFailure
 dotnet run --configuration Release --project benchmarks/ContentAuthenticity.Benchmarks.csproj -- --anyCategories Reader
 
 # List benchmarks without running them
 dotnet run --configuration Release --project benchmarks/ContentAuthenticity.Benchmarks.csproj -- --list flat
 ```
 
-Reader and Builder benchmarks use known-good fixtures, validate them during
-setup and fail on any native error. `ExpectedFailure` benchmarks time
+Reader, ManifestStore and Builder benchmarks use known-good fixtures, validate
+them during setup and fail on any native error. Reader and ManifestStore
+benchmarks run against a small manifest (`C.jpg`) and a large six-manifest
+store (`exp-test1.png`); ManifestStore separates native JSON retrieval from
+managed (de)serialization. `ExpectedFailure` benchmarks time
 intentional error paths and fail if the expected error does not occur. Reports,
 including time and allocations, are written to `artifacts/benchmarks/` by
 default; pass `--artifacts <dir>` to change it. The command exits non-zero when
