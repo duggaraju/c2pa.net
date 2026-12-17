@@ -1,23 +1,12 @@
 // Copyright (c) All Contributors. All Rights Reserved. Licensed under the MIT License (MIT). See License.md in the repository root for more information.
-using System.Net;
-
 namespace ContentAuthenticity;
 
 /// <summary>
 /// Resolves HTTP requests issued by the underlying c2pa library.
 /// </summary>
 /// <remarks>
-/// <para>
 /// Requests are made synchronously on the thread running the operation, such as fetching a remote manifest
 /// while reading or a timestamp or OCSP response while signing.
-/// </para>
-/// <para>
-/// A resolver replaces the native HTTP client, so the native network settings don't apply to it and the SDK can't
-/// interrupt it. Implementations must enforce their own host policy, timeout and response size limit, as the client
-/// behind <see cref="HttpResolver()"/> does. Exceptions are best-effort failures: the operation fails, with the
-/// exception as the <see cref="Exception.InnerException"/> of its <see cref="C2paException"/>, only when the SDK
-/// can't continue without the response.
-/// </para>
 /// </remarks>
 public interface IHttpResolver
 {
@@ -48,40 +37,23 @@ public sealed class HttpResolverResponse
 /// <summary>
 /// Resolves HTTP requests issued by the underlying c2pa library using an <see cref="System.Net.Http.HttpClient"/>.
 /// </summary>
-/// <remarks>
-/// The client is the network policy: its handler decides which hosts and redirects are followed, its
-/// <see cref="HttpClient.Timeout"/> bounds each request including its body, and its
-/// <see cref="HttpClient.MaxResponseContentBufferSize"/> bounds each response. Failures are the client's own
-/// exceptions, such as <see cref="HttpRequestException"/>, or <see cref="TaskCanceledException"/> with a
-/// <see cref="TimeoutException"/> inner exception for a timeout.
-/// </remarks>
 public sealed class HttpResolver : IHttpResolver, IDisposable
 {
-    private const int DefaultMaxResponseBytes = 10 * 1024 * 1024;
-    private const int DefaultMaxRedirects = 10;
-    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(10);
-
     private readonly HttpClient httpClient;
     private readonly bool ownsClient;
-    private volatile bool disposed;
 
     /// <summary>
-    /// Creates a new <see cref="HttpResolver"/> with a client that it owns and that matches the native client's
-    /// defaults: a 10 second timeout, a 10 MiB response limit and at most 10 redirects. It connects only to public
-    /// addresses, checking the addresses a host resolves to on every request and redirect, so loopback, private,
-    /// link-local and cloud-metadata endpoints can't be reached. It doesn't use a proxy.
+    /// Creates a new <see cref="HttpResolver"/> using a default <see cref="System.Net.Http.HttpClient"/>.
     /// </summary>
     public HttpResolver()
-        : this(CreateDefaultClient(NetworkGuard.IsPublic), ownsClient: true)
+        : this(new HttpClient(), ownsClient: true)
     {
     }
 
     /// <summary>
-    /// Creates a new <see cref="HttpResolver"/> that sends requests with <paramref name="httpClient"/> exactly as it is
-    /// configured. The resolver doesn't dispose the client. Its handler must support synchronous sends, as
-    /// <see cref="SocketsHttpHandler"/> does for HTTP/1.1.
+    /// Creates a new <see cref="HttpResolver"/> using the supplied <see cref="System.Net.Http.HttpClient"/>.
+    /// The resolver does not take ownership of the client.
     /// </summary>
-    /// <param name="httpClient">The client to send requests with.</param>
     public HttpResolver(HttpClient httpClient)
         : this(httpClient, ownsClient: false)
     {
@@ -89,55 +61,33 @@ public sealed class HttpResolver : IHttpResolver, IDisposable
 
     private HttpResolver(HttpClient httpClient, bool ownsClient)
     {
-        ArgumentNullException.ThrowIfNull(httpClient);
         this.httpClient = httpClient;
         this.ownsClient = ownsClient;
     }
 
     public HttpResolverResponse Resolve(HttpResolverRequest request, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(request);
-        ObjectDisposedException.ThrowIf(disposed, this);
-
-        // ResponseContentRead buffers the body inside Send, so the client's timeout and buffer limit cover it.
         using var message = BuildRequest(request);
-        using var response = httpClient.Send(message, HttpCompletionOption.ResponseContentRead, cancellationToken);
-        using var body = new MemoryStream();
-        response.Content.CopyTo(body, context: null, cancellationToken);
+        using var result = httpClient.Send(message, HttpCompletionOption.ResponseContentRead, cancellationToken);
+
+        byte[] bodyBytes;
+        using (var ms = new MemoryStream())
+        {
+            result.Content.CopyTo(ms, context: null, cancellationToken: cancellationToken);
+            bodyBytes = ms.ToArray();
+        }
 
         return new HttpResolverResponse
         {
-            Status = (int)response.StatusCode,
-            Body = body.ToArray(),
+            Status = (int)result.StatusCode,
+            Body = bodyBytes
         };
     }
 
     public void Dispose()
     {
-        if (disposed)
-            return;
-
-        disposed = true;
         if (ownsClient)
             httpClient.Dispose();
-    }
-
-    /// <summary>Creates the default client, connecting only to endpoints that <paramref name="isAllowed"/> accepts.</summary>
-    internal static HttpClient CreateDefaultClient(Func<IPEndPoint, bool> isAllowed)
-    {
-        var handler = new SocketsHttpHandler
-        {
-            // A proxy would make the connection go to the proxy's address, so the target couldn't be checked.
-            UseProxy = false,
-            MaxAutomaticRedirections = DefaultMaxRedirects,
-            ConnectCallback = (context, cancellationToken) => NetworkGuard.ConnectAsync(context.DnsEndPoint, isAllowed, cancellationToken),
-        };
-
-        return new HttpClient(handler)
-        {
-            Timeout = DefaultTimeout,
-            MaxResponseContentBufferSize = DefaultMaxResponseBytes,
-        };
     }
 
     private static HttpRequestMessage BuildRequest(HttpResolverRequest request)
@@ -159,6 +109,7 @@ public sealed class HttpResolver : IHttpResolver, IDisposable
         return message;
     }
 }
+
 internal sealed unsafe class C2paHttpResolver : IDisposable
 {
     private static readonly char[] HeaderLineSeparators = ['\n'];
