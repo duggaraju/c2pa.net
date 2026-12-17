@@ -15,8 +15,11 @@ class Program
     {
         var rootCommand = new RootCommand("C2PA .NET CLI - Content Provenance and Authenticity tool");
 
+        // Remote manifest URLs come from the files being read, so send requests with a client that refuses
+        // internal addresses. HttpResolver uses the client as configured and doesn't dispose it.
+        using var httpClient = GuardedHttpClient.Create();
         using var contextBuilder = new ContextBuilder();
-        contextBuilder.SetHttpResolver(new HttpResolver());
+        contextBuilder.SetHttpResolver(new HttpResolver(httpClient));
 
         // Global option: path to a settings file (.json or .toml) applied to
         // the shared context builder before any subcommand runs.
