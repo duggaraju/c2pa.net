@@ -42,10 +42,13 @@ public sealed class Context : IDisposable
 
     internal ContextState State => state;
 
-    public static unsafe implicit operator C2paContext*(Context context)
+    internal unsafe C2paContext* Handle
     {
-        ObjectDisposedException.ThrowIf(context.IsDisposed, context);
-        return context.context;
+        get
+        {
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+            return context;
+        }
     }
 
     /// <summary>
@@ -68,7 +71,7 @@ public sealed class Context : IDisposable
     {
         unsafe
         {
-            var ctx = (C2paContext*)this;
+            var ctx = Handle;
             state.Cancel();
             var ret = C2paBindings.context_cancel(ctx);
             if (ret != 0)

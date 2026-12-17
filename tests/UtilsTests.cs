@@ -131,6 +131,15 @@ public class UtilsTests
         Assert.DoesNotContain("Value", json);
     }
 
+    [Theory]
+    [InlineData("", new byte[] { 0 })]
+    [InlineData("image/jpeg", new byte[] { 0x69, 0x6D, 0x61, 0x67, 0x65, 0x2F, 0x6A, 0x70, 0x65, 0x67, 0 })]
+    [InlineData("é✓", new byte[] { 0xC3, 0xA9, 0xE2, 0x9C, 0x93, 0 })]
+    public void ToUtf8CString_ShouldEncodeUtf8WithSingleTrailingNul(string value, byte[] expected)
+    {
+        Assert.Equal(expected, Utils.ToUtf8CString(value));
+    }
+
     private class TestObject
     {
         public string Name { get; set; } = string.Empty;

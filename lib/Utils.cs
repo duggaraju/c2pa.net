@@ -7,7 +7,7 @@ using System.Security.Cryptography;
 public static class Utils
 {
 
-    public unsafe static string FromCString(sbyte* ptr, bool freeResource = true)
+    internal unsafe static string FromCString(sbyte* ptr, bool freeResource = true)
     {
         if (ptr == null)
         {
@@ -20,7 +20,7 @@ public static class Utils
         return value;
     }
 
-    public unsafe static string[] FromCStringArray(sbyte** ptr, nuint count)
+    internal unsafe static string[] FromCStringArray(sbyte** ptr, nuint count)
     {
         if (count <= 0)
         {
@@ -33,6 +33,14 @@ public static class Utils
         }
         C2paBindings.free_string_array(ptr, count);
         return values;
+    }
+
+    /// <summary>Encodes <paramref name="value"/> as NUL-terminated UTF-8 for a native string parameter.</summary>
+    internal static byte[] ToUtf8CString(string value)
+    {
+        var bytes = new byte[Encoding.UTF8.GetByteCount(value) + 1];
+        Encoding.UTF8.GetBytes(value, bytes);
+        return bytes;
     }
 
     public static string GetMimeTypeFromExtension(string extension)

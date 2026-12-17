@@ -42,6 +42,8 @@
     </AssemblyAttribute>
   </ItemGroup>
   <ItemGroup>
+    <!-- Generated bindings are internal; only these enums are part of the public API, in the ContentAuthenticity namespace. -->
+    <PublicNativeEnum Include="SigningAlg;C2paBuilderIntent;C2paDigitalSourceType;C2paHashType;C2paProgressPhase" />
     <DeprecatedNativeApi Include="c2pa_load_settings" />
     <DeprecatedNativeApi Include="c2pa_release_string" />
     <DeprecatedNativeApi Include="c2pa_string_free" />
@@ -160,7 +162,7 @@
 
     <PropertyGroup>
       <ConfigOptions>-c latest-codegen multi-file generate-file-scoped-namespaces generate-helper-types -hf header</ConfigOptions>
-      <InteropArgsCommon>-n ContentAuthenticity.Bindings -l c2pa_c -p c2pa_ -r C2paSigningAlg=SigningAlg uint64_t=ulong char=sbyte -e @(DeprecatedNativeApi, ' ') -x c -a -DC2PA_DYNAMIC_LOADING=1</InteropArgsCommon>
+      <InteropArgsCommon>-n ContentAuthenticity.Bindings -l c2pa_c -p c2pa_ -r C2paSigningAlg=SigningAlg uint64_t=ulong char=sbyte -e @(DeprecatedNativeApi, ' ') -was "*=Internal" --without-access-specifier @(PublicNativeEnum, ' ') -wn @(PublicNativeEnum->'%(Identity)=ContentAuthenticity', ' ') -x c -a -DC2PA_DYNAMIC_LOADING=1</InteropArgsCommon>
     </PropertyGroup>
     <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
       <PlatformArgs>-I "`gcc -print-file-name=include`" -Wno-ignored-attributes -Wno-attributes</PlatformArgs>

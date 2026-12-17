@@ -46,8 +46,8 @@ public sealed class C2paSettings : IDisposable
     {
         unsafe
         {
-            fixed (byte* s = Encoding.UTF8.GetBytes(contents))
-            fixed (byte* f = Encoding.UTF8.GetBytes(format))
+            fixed (byte* s = Utils.ToUtf8CString(contents))
+            fixed (byte* f = Utils.ToUtf8CString(format))
             {
                 var ret = C2paBindings.settings_update_from_string(Handle, (sbyte*)s, (sbyte*)f);
                 if (ret != 0)
@@ -68,8 +68,8 @@ public sealed class C2paSettings : IDisposable
     {
         unsafe
         {
-            fixed (byte* p = Encoding.UTF8.GetBytes(path))
-            fixed (byte* v = Encoding.UTF8.GetBytes(value))
+            fixed (byte* p = Utils.ToUtf8CString(path))
+            fixed (byte* v = Utils.ToUtf8CString(value))
             {
                 var ret = C2paBindings.settings_set_value(Handle, (sbyte*)p, (sbyte*)v);
                 if (ret != 0)
