@@ -1,6 +1,4 @@
 // Copyright (c) All Contributors. All Rights Reserved. Licensed under the MIT License (MIT). See License.md in the repository root for more information.
-using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
 
 namespace ContentAuthenticity;
 
@@ -68,7 +66,7 @@ internal sealed class Signer : IDisposable
         {
             referencedAssertionsArray = CreateNullTerminatedUtf8Array(referencedAssertions, out referencedAssertionPointers);
             rolesArray = CreateNullTerminatedUtf8Array(roles, out rolePointers);
-            fixed (byte* signatureTypeBytes = Encoding.UTF8.GetBytes(signatureType + '\0'))
+            fixed (byte* signatureTypeBytes = Utils.ToUtf8CString(signatureType))
             {
                 var combinedSigner = C2paBindings.identity_signer_create_with_credential_holder(
                     signer, (sbyte*)signatureTypeBytes, (nuint)reserveSize,
@@ -95,18 +93,24 @@ internal sealed class Signer : IDisposable
     {
         try
         {
-            var callbackHandle = GCHandle.FromIntPtr((nint)context);
-            if (callbackHandle.Target is not ICredentialHolder credentialHolder)
-                return -1;
+            var credentialHolder = (ICredentialHolder)GCHandle.FromIntPtr((nint)context).Target!;
             var written = credentialHolder.Sign(
                 new ReadOnlySpan<byte>(payload, checked((int)payloadLength)),
                 new Span<byte>(signature, checked((int)capacity)));
-            return written >= 0 && (nuint)written <= capacity ? written : -1;
+            return ValidateSignatureLength(written, capacity);
         }
-        catch
+        catch (Exception ex)
         {
+            C2pa.ReportCallbackException(ex);
             return -1;
         }
+    }
+
+    private static nint ValidateSignatureLength(int written, nuint capacity)
+    {
+        if (written < 0 || (nuint)written > capacity)
+            throw new InvalidOperationException($"Signer returned {written} bytes for a buffer with capacity {capacity}.");
+        return written;
     }
 
     public static unsafe implicit operator C2paSigner*(Signer signer)
@@ -143,6 +147,7 @@ internal sealed class Signer : IDisposable
         {
             unsafe
             {
+                ObjectDisposedException.ThrowIf(signer == null, this);
                 return (long)C2paBindings.signer_reserve_size(signer);
             }
         }
@@ -250,7 +255,7 @@ internal sealed class Signer : IDisposable
         unsafe
         {
             fixed (byte* dataPtr = data)
-            fixed (byte* keyPtr = Encoding.UTF8.GetBytes(privateKeyPem))
+            fixed (byte* keyPtr = Utils.ToUtf8CString(privateKeyPem))
             {
                 var sigPtr = C2paBindings.ed25519_sign(dataPtr, (nuint)data.Length, (sbyte*)keyPtr);
                 if (sigPtr == null)
@@ -266,73 +271,19 @@ internal sealed class Signer : IDisposable
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static unsafe nint Sign(void* context, byte* data, nuint len, byte* signature, nuint sig_max_size)
     {
-        GCHandle handle = GCHandle.FromIntPtr((nint)context);
-        if (handle.Target is ICallbackSigner signer)
-        {
-            var span = new ReadOnlySpan<byte>(data, (int)len);
-            var hash = new Span<byte>(signature, (int)sig_max_size);
-            return signer.Sign(span, hash);
-        }
-        return -1;
-    }
-
-    public Signer(X509Certificate2Collection certificates, RSA algorithm, Uri? timeAuthorityUrl = null)
-    {
-        StringBuilder builder = new();
-        foreach (var cert in certificates)
-        {
-            // Console.WriteLine("Subject = {0} Issuer = {1} Expiry = {2}", cert.Subject, cert.Issuer, cert.GetExpirationDateString());
-            builder.AppendLine(cert.ExportCertificatePem());
-        }
-
-        var certs = builder.ToString();
-        var alg = algorithm.GetAlgorithm();
-        var handle = GCHandle.Alloc(algorithm);
-        var created = false;
         try
         {
-            unsafe
-            {
-                fixed (byte* taUrlBytes = timeAuthorityUrl == null ? null : Encoding.UTF8.GetBytes(timeAuthorityUrl.OriginalString))
-                fixed (byte* certsBytes = Encoding.UTF8.GetBytes(certs))
-                {
-                    var c2paSigner = C2paBindings.signer_create((void*)GCHandle.ToIntPtr(handle), &RSASign, alg, (sbyte*)certsBytes, (sbyte*)taUrlBytes);
-                    if (c2paSigner == null)
-                        C2pa.CheckError();
-                    created = true;
-                    signer = c2paSigner;
-                    handles = new GCHandleCollection { handle };
-                }
-            }
+            var signer = (ICallbackSigner)GCHandle.FromIntPtr((nint)context).Target!;
+            var written = signer.Sign(
+                new ReadOnlySpan<byte>(data, checked((int)len)),
+                new Span<byte>(signature, checked((int)sig_max_size)));
+            return ValidateSignatureLength(written, sig_max_size);
         }
-        finally
+        catch (Exception ex)
         {
-            if (!created)
-                handle.Free();
+            C2pa.ReportCallbackException(ex);
+            return -1;
         }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-    private static unsafe nint RSASign(void* context, byte* data, nuint len, byte* signature, nuint sig_max_size)
-    {
-        GCHandle handle = GCHandle.FromIntPtr((nint)context);
-        if (handle.Target is RSA rsa)
-        {
-            var span = new ReadOnlySpan<byte>(data, (int)len);
-            var hash = new Span<byte>(signature, (int)sig_max_size);
-            if (rsa.TrySignData(span, hash, rsa.GetHash(), RSASignaturePadding.Pss, out _))
-            {
-                return hash.Length;
-            }
-        }
-        return -1;
-    }
-
-    private unsafe C2paSigner* Detach()
-    {
-        var detached = signer;
-        signer = null;
-        return detached;
     }
 
     private static nint CreateNullTerminatedUtf8Array(IReadOnlyList<string>? values, out nint[] stringPointers)
@@ -374,8 +325,8 @@ internal sealed class Signer : IDisposable
 
     private static unsafe C2paSigner* CreateSigner(ICallbackSigner signer, out GCHandle handle)
     {
-        fixed (byte* certs = Encoding.UTF8.GetBytes(signer.Certs))
-        fixed (byte* taUrl = signer.TimeAuthorityUrl == null ? null : Encoding.UTF8.GetBytes(signer.TimeAuthorityUrl.OriginalString))
+        fixed (byte* certs = Utils.ToUtf8CString(signer.Certs))
+        fixed (byte* taUrl = signer.TimeAuthorityUrl == null ? null : Utils.ToUtf8CString(signer.TimeAuthorityUrl.OriginalString))
         {
             handle = GCHandle.Alloc(signer);
             var c2paSigner = C2paBindings.signer_create((void*)(nint)handle, &Sign, signer.Alg, (sbyte*)certs, (sbyte*)taUrl);
@@ -391,10 +342,10 @@ internal sealed class Signer : IDisposable
     private static unsafe C2paSigner* CreateSignerFromInfo(SignerInfo signerInfo)
     {
         var algName = signerInfo.Alg.ToString().ToLowerInvariant();
-        fixed (byte* algBytes = Encoding.UTF8.GetBytes(algName))
-        fixed (byte* certBytes = Encoding.UTF8.GetBytes(signerInfo.Certs))
-        fixed (byte* keyBytes = Encoding.UTF8.GetBytes(signerInfo.PrivateKey))
-        fixed (byte* taBytes = signerInfo.TimeAuthorityUrl == null ? null : Encoding.UTF8.GetBytes(signerInfo.TimeAuthorityUrl.OriginalString))
+        fixed (byte* algBytes = Utils.ToUtf8CString(algName))
+        fixed (byte* certBytes = Utils.ToUtf8CString(signerInfo.Certs))
+        fixed (byte* keyBytes = Utils.ToUtf8CString(signerInfo.PrivateKey))
+        fixed (byte* taBytes = signerInfo.TimeAuthorityUrl == null ? null : Utils.ToUtf8CString(signerInfo.TimeAuthorityUrl.OriginalString))
         {
             var info = new C2paSignerInfo
             {

@@ -4,7 +4,6 @@ using Azure.CodeSigning;
 using Azure.CodeSigning.Models;
 using Azure.Core;
 using ContentAuthenticity;
-using ContentAuthenticity.Bindings;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
@@ -29,29 +28,49 @@ class TrustedSigner : ICallbackSigner
 {
     private readonly TrustedSignerConfiguration _config;
     private readonly CertificateProfileClient _client;
+    private readonly SignatureAlgorithm _signatureAlgorithm;
+    private readonly HashAlgorithmName _digestAlgorithm;
 
     public TrustedSigner(TokenCredential credential, TrustedSignerConfiguration config)
+        : this(config, () => new CertificateProfileClient(credential, new Uri(config.EndpointUri)))
     {
+    }
+
+    internal TrustedSigner(TrustedSignerConfiguration config, Func<CertificateProfileClient> createClient)
+    {
+        (_signatureAlgorithm, _digestAlgorithm) = GetSigningAlgorithms(config.Algorithm);
         _config = config;
-        _client = new CertificateProfileClient(credential, new Uri(_config.EndpointUri));
+        _client = createClient();
     }
 
     public int Sign(ReadOnlySpan<byte> data, Span<byte> hash)
     {
-        byte[] digest = GetDigest(data);
+        byte[] digest = CryptographicOperations.HashData(_digestAlgorithm, data);
 
-        SignRequest req = new(GetAlgorithm(), digest);
+        SignRequest req = new(_signatureAlgorithm, digest);
         CertificateProfileSignOperation operation = _client.StartSign(_config.AccountName, _config.CertificateProfile, req);
         SignStatus status = operation.WaitForCompletion();
+        if (status.Signature.Length > hash.Length)
+            throw new InvalidOperationException($"The {status.Signature.Length}-byte signature does not fit the {hash.Length}-byte buffer.");
         status.Signature.CopyTo(hash);
 
         return status.Signature.Length;
     }
 
-    private static byte[] GetDigest(ReadOnlySpan<byte> data)
+    /// <summary>
+    /// Maps a C2PA algorithm to the Azure Artifact Signing algorithm and the digest it signs.
+    /// Artifact Signing certificate profiles hold RSA keys, so only the RSASSA-PSS variants are supported.
+    /// </summary>
+    internal static (SignatureAlgorithm Signature, HashAlgorithmName Digest) GetSigningAlgorithms(SigningAlg algorithm)
     {
-        byte[] digest = SHA384.HashData(data.ToArray());
-        return digest;
+        return algorithm switch
+        {
+            SigningAlg.Ps256 => (SignatureAlgorithm.PS256, HashAlgorithmName.SHA256),
+            SigningAlg.Ps384 => (SignatureAlgorithm.PS384, HashAlgorithmName.SHA384),
+            SigningAlg.Ps512 => (SignatureAlgorithm.PS512, HashAlgorithmName.SHA512),
+            _ => throw new NotSupportedException(
+                $"The algorithm {algorithm} is not supported. Azure Artifact Signing certificate profiles use RSA keys; use Ps256, Ps384 or Ps512."),
+        };
     }
 
     public string GetCertificates()
@@ -100,20 +119,6 @@ class TrustedSigner : ICallbackSigner
         }
 
         return builder.ToString();
-    }
-
-    private SignatureAlgorithm GetAlgorithm()
-    {
-        return _config.Algorithm switch
-        {
-            SigningAlg.Ps256 => SignatureAlgorithm.PS256,
-            SigningAlg.Ps384 => SignatureAlgorithm.PS384,
-            SigningAlg.Ps512 => SignatureAlgorithm.PS512,
-            SigningAlg.Es256 => SignatureAlgorithm.ES256,
-            SigningAlg.Es384 => SignatureAlgorithm.ES384,
-            SigningAlg.Es512 => SignatureAlgorithm.ES512,
-            _ => throw new NotSupportedException($"The algorithm {_config.Algorithm} is not supported."),
-        };
     }
 
     public SigningAlg Alg => _config.Algorithm;

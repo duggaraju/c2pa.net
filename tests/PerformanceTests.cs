@@ -485,7 +485,7 @@ public class PerformanceTests
                 }
                 else
                 {
-                    builder.Sign(inputFile, outputFile, signer: signer);
+                    builder.Sign(inputFile, outputFile, signer: signer, overwrite: true);
                     using var readerCtx = new Context();
                     using var reader = new Reader(readerCtx).WithFile(outputFile);
                     Assert.NotNull(reader.Json);

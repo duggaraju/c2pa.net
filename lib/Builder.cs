@@ -9,25 +9,45 @@ public partial class Builder : IDisposable
     // Native builder_with_* calls consume this handle, even when they return null.
     private unsafe C2paBuilder* handle;
 
+    private Context? context;
+
     internal unsafe bool IsDisposed => handle == null;
+
+    private unsafe C2paBuilder* Handle
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+            return handle;
+        }
+    }
 
     /// <summary>
     /// Creates a new <see cref="Builder"/> bound to the given <see cref="Context"/>.
     /// </summary>
     public Builder(Context context)
     {
-        unsafe
+        ArgumentNullException.ThrowIfNull((object)context, nameof(context));
+        context.AcquireLease();
+        try
         {
-            var builder = C2paBindings.builder_from_context(context);
-            if (builder == null)
-                C2pa.CheckError();
-            handle = builder;
+            unsafe
+            {
+                var builder = C2paBindings.builder_from_context(context.Handle);
+                if (builder == null)
+                {
+                    C2pa.CheckError();
+                    throw new InvalidOperationException("Failed to create builder.");
+                }
+                handle = builder;
+            }
         }
-    }
-
-    public static unsafe implicit operator C2paBuilder*(Builder builder)
-    {
-        return builder.handle;
+        catch
+        {
+            context.ReleaseLease();
+            throw;
+        }
+        this.context = context;
     }
 
     public void Dispose()
@@ -40,6 +60,7 @@ public partial class Builder : IDisposable
                 handle = null;
             }
         }
+        Interlocked.Exchange(ref context, null)?.ReleaseLease();
     }
 
     public static string[] SupportedMimeTypes
@@ -63,12 +84,12 @@ public partial class Builder : IDisposable
 
     public Builder WithDefinition(string manifest)
     {
-        var bytes = Encoding.UTF8.GetBytes(manifest);
+        var bytes = Utils.ToUtf8CString(manifest);
         unsafe
         {
             fixed (byte* p = bytes)
             {
-                handle = C2paBindings.builder_with_definition(handle, (sbyte*)p);
+                handle = C2paBindings.builder_with_definition(Handle, (sbyte*)p);
                 if (handle == null)
                     C2pa.CheckError();
                 return this;
@@ -87,17 +108,32 @@ public partial class Builder : IDisposable
         using var c2paStream = new StreamAdapter(stream);
         unsafe
         {
-            handle = C2paBindings.builder_with_archive(handle, c2paStream);
+            handle = C2paBindings.builder_with_archive(Handle, c2paStream);
             if (handle == null)
                 C2pa.CheckError();
+            ReleaseOnCallbackFailure();
             return this;
         }
     }
 
-    public void ToArchive(string path)
+    /// <summary>
+    /// Writes the builder state to an archive file.
+    /// </summary>
+    /// <remarks>
+    /// The archive is written to a temporary file in the destination directory and renamed to
+    /// <paramref name="path"/> only after it is complete, so a failure leaves an existing file unchanged.
+    /// </remarks>
+    /// <param name="path">The archive file path.</param>
+    /// <param name="overwrite"><see langword="true"/> to replace an existing file.</param>
+    /// <exception cref="IOException"><paramref name="path"/> exists and <paramref name="overwrite"/> is <see langword="false"/>.</exception>
+    public void ToArchive(string path, bool overwrite = false)
     {
-        using var stream = File.OpenWrite(path);
-        ToArchive(stream);
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        WriteFile(ResolvePath(path), overwrite, stream =>
+        {
+            ToArchive(stream);
+            return true;
+        });
     }
 
     public void ToArchive(Stream stream)
@@ -105,15 +141,20 @@ public partial class Builder : IDisposable
         using var c2paStream = new StreamAdapter(stream);
         unsafe
         {
-            var ret = C2paBindings.builder_to_archive(handle, c2paStream);
+            var ret = C2paBindings.builder_to_archive(Handle, c2paStream);
             if (ret == -1)
                 C2pa.CheckError();
+            C2pa.ThrowIfCallbackFailed();
         }
     }
 
     /// <summary>
     /// Signs the source stream and writes the output and manifest to the destination stream.
     /// </summary>
+    /// <remarks>
+    /// Both streams are owned by the caller and are not disposed. The signed output is written directly to
+    /// <paramref name="dest"/>, so if signing fails it may contain partial output.
+    /// </remarks>
     /// <param name="source">The source stream to read from.</param>
     /// <param name="dest">The destination stream to write signed content to.</param>
     /// <param name="format">The media format (e.g., "image/jpeg", "video/mp4").</param>
@@ -125,15 +166,15 @@ public partial class Builder : IDisposable
         using var outputStream = new StreamAdapter(dest);
         unsafe
         {
-            fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+            fixed (byte* formatBytes = Utils.ToUtf8CString(format))
             {
                 byte* manifest = null;
                 using var wrappedSigner = signer == null ? null : new Signer(signer);
 
                 // Keep var inference here so the native return type maps correctly on each platform.
                 var ret = wrappedSigner != null
-                    ? C2paBindings.builder_sign(handle, (sbyte*)formatBytes, inputStream, outputStream, wrappedSigner, &manifest)
-                    : C2paBindings.builder_sign_context(handle, (sbyte*)formatBytes, inputStream, outputStream, &manifest);
+                    ? C2paBindings.builder_sign(Handle, (sbyte*)formatBytes, inputStream, outputStream, wrappedSigner, &manifest)
+                    : C2paBindings.builder_sign_context(Handle, (sbyte*)formatBytes, inputStream, outputStream, &manifest);
 
                 if (ret == -1)
                     C2pa.CheckError();
@@ -141,6 +182,7 @@ public partial class Builder : IDisposable
                 var bytes = new byte[ret];
                 Marshal.Copy((nint)manifest, bytes, 0, bytes.Length);
                 C2paBindings.free(manifest);
+                C2pa.ThrowIfCallbackFailed();
                 return bytes;
             }
         }
@@ -149,17 +191,35 @@ public partial class Builder : IDisposable
     /// <summary>
     /// Signs the input file and writes the signed output to the destination file.
     /// </summary>
+    /// <remarks>
+    /// The input is opened read-only and is never modified. The signed output is written to a temporary file
+    /// in the destination directory and renamed to <paramref name="output"/> only after signing succeeds, so a
+    /// failed operation leaves an existing destination unchanged, does not create an absent one, and removes
+    /// the temporary file.
+    /// </remarks>
     /// <param name="input">The input file path to read from.</param>
-    /// <param name="output">The output file path to write signed content to.</param>
+    /// <param name="output">The output file path to write signed content to. It must differ from <paramref name="input"/>.</param>
     /// <param name="format">Optional media format. If null, inferred from the input file extension.</param>
     /// <param name="signer">Optional signer. If null, uses the signer from the context.</param>
+    /// <param name="overwrite"><see langword="true"/> to replace an existing <paramref name="output"/> file.</param>
     /// <returns>The C2PA manifest bytes.</returns>
-    public byte[] Sign(string input, string output, string? format = null, ISigner? signer = null)
+    /// <exception cref="ArgumentException"><paramref name="input"/> and <paramref name="output"/> are the same path.</exception>
+    /// <exception cref="IOException"><paramref name="output"/> exists and <paramref name="overwrite"/> is <see langword="false"/>,
+    /// or it is the input file through another alias, or it is in use.</exception>
+    public byte[] Sign(string input, string output, string? format = null, ISigner? signer = null, bool overwrite = false)
     {
+        ArgumentException.ThrowIfNullOrEmpty(input);
+        ArgumentException.ThrowIfNullOrEmpty(output);
+        var inputPath = ResolvePath(input);
+        var outputPath = ResolvePath(output);
+        if (string.Equals(inputPath, outputPath, PathComparison))
+            throw new ArgumentException($"The output path must not refer to the input file '{inputPath}'.", nameof(output));
+
         format ??= input.GetMimeType();
-        using var inputStream = new FileStream(input, FileMode.Open);
-        using var outputStream = new FileStream(output, FileMode.Create);
-        return Sign(inputStream, outputStream, format, signer);
+        using var inputStream = new FileStream(inputPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (overwrite)
+            ThrowIfInUse(outputPath);
+        return WriteFile(outputPath, overwrite, outputStream => Sign(inputStream, outputStream, format, signer));
     }
 
     /// <summary>
@@ -176,11 +236,12 @@ public partial class Builder : IDisposable
         using StreamAdapter resourceStream = new(stream);
         unsafe
         {
-            fixed (byte* identifierBytes = Encoding.UTF8.GetBytes(identifier))
+            fixed (byte* identifierBytes = Utils.ToUtf8CString(identifier))
             {
-                var ret = C2paBindings.builder_add_resource(handle, (sbyte*)identifierBytes, resourceStream);
+                var ret = C2paBindings.builder_add_resource(Handle, (sbyte*)identifierBytes, resourceStream);
                 if (ret == -1)
                     C2pa.CheckError();
+                ReleaseOnCallbackFailure();
             }
         }
     }
@@ -192,7 +253,7 @@ public partial class Builder : IDisposable
     {
         unsafe
         {
-            C2paBindings.builder_set_no_embed(handle);
+            C2paBindings.builder_set_no_embed(Handle);
         }
     }
 
@@ -200,7 +261,7 @@ public partial class Builder : IDisposable
     {
         unsafe
         {
-            var ret = C2paBindings.builder_set_intent(handle, intent, sourceType);
+            var ret = C2paBindings.builder_set_intent(Handle, intent, sourceType);
             if (ret == -1)
                 C2pa.CheckError();
         }
@@ -210,9 +271,9 @@ public partial class Builder : IDisposable
     {
         unsafe
         {
-            fixed (byte* pathBytes = Encoding.UTF8.GetBytes(path))
+            fixed (byte* pathBytes = Utils.ToUtf8CString(path))
             {
-                var ret = C2paBindings.builder_set_base_path(handle, (sbyte*)pathBytes);
+                var ret = C2paBindings.builder_set_base_path(Handle, (sbyte*)pathBytes);
                 if (ret == -1)
                     C2pa.CheckError();
             }
@@ -223,9 +284,9 @@ public partial class Builder : IDisposable
     {
         unsafe
         {
-            fixed (byte* urlBytes = Encoding.UTF8.GetBytes(uri.ToString()))
+            fixed (byte* urlBytes = Utils.ToUtf8CString(uri.ToString()))
             {
-                var ret = C2paBindings.builder_set_remote_url(handle, (sbyte*)urlBytes);
+                var ret = C2paBindings.builder_set_remote_url(Handle, (sbyte*)urlBytes);
                 if (ret == -1)
                     C2pa.CheckError();
             }
@@ -244,7 +305,7 @@ public partial class Builder : IDisposable
             unsafe
             {
                 sbyte* label = null;
-                var ret = C2paBindings.builder_label(handle, &label);
+                var ret = C2paBindings.builder_label(Handle, &label);
                 if (ret == -1)
                     C2pa.CheckError();
                 if (ret == 0)
@@ -260,9 +321,9 @@ public partial class Builder : IDisposable
             ArgumentNullException.ThrowIfNull(value);
             unsafe
             {
-                fixed (byte* labelBytes = Encoding.UTF8.GetBytes(value))
+                fixed (byte* labelBytes = Utils.ToUtf8CString(value))
                 {
-                    var ret = C2paBindings.builder_set_label(handle, (sbyte*)labelBytes);
+                    var ret = C2paBindings.builder_set_label(Handle, (sbyte*)labelBytes);
                     if (ret == -1)
                         C2pa.CheckError();
                 }
@@ -283,12 +344,12 @@ public partial class Builder : IDisposable
     /// </summary>
     public void AddAction(string actionJson)
     {
-        var actionBytes = Encoding.UTF8.GetBytes(actionJson);
+        var actionBytes = Utils.ToUtf8CString(actionJson);
         unsafe
         {
             fixed (byte* json = actionBytes)
             {
-                var ret = C2paBindings.builder_add_action(handle, (sbyte*)json);
+                var ret = C2paBindings.builder_add_action(Handle, (sbyte*)json);
                 if (ret == -1)
                     C2pa.CheckError();
             }
@@ -304,16 +365,17 @@ public partial class Builder : IDisposable
     public void AddIngredient(string ingredientJson, string ingredientFormat, Stream stream)
     {
         using var c2paStream = new StreamAdapter(stream);
-        var jsonBytes = Encoding.UTF8.GetBytes(ingredientJson);
-        var formatBytes = Encoding.UTF8.GetBytes(ingredientFormat);
+        var jsonBytes = Utils.ToUtf8CString(ingredientJson);
+        var formatBytes = Utils.ToUtf8CString(ingredientFormat);
         unsafe
         {
             fixed (byte* format = formatBytes)
             fixed (byte* json = jsonBytes)
             {
-                var ret = C2paBindings.builder_add_ingredient_from_stream(handle, (sbyte*)json, (sbyte*)format, c2paStream);
+                var ret = C2paBindings.builder_add_ingredient_from_stream(Handle, (sbyte*)json, (sbyte*)format, c2paStream);
                 if (ret == -1)
                     C2pa.CheckError();
+                ReleaseOnCallbackFailure();
             }
         }
     }
@@ -327,9 +389,10 @@ public partial class Builder : IDisposable
         using var c2paStream = new StreamAdapter(stream);
         unsafe
         {
-            var ret = C2paBindings.builder_add_ingredient_from_archive(handle, c2paStream);
+            var ret = C2paBindings.builder_add_ingredient_from_archive(Handle, c2paStream);
             if (ret == -1)
                 C2pa.CheckError();
+            ReleaseOnCallbackFailure();
         }
     }
 
@@ -343,11 +406,12 @@ public partial class Builder : IDisposable
         using var c2paStream = new StreamAdapter(stream);
         unsafe
         {
-            fixed (byte* idBytes = Encoding.UTF8.GetBytes(ingredientId))
+            fixed (byte* idBytes = Utils.ToUtf8CString(ingredientId))
             {
-                var ret = C2paBindings.builder_write_ingredient_archive(handle, (sbyte*)idBytes, c2paStream);
+                var ret = C2paBindings.builder_write_ingredient_archive(Handle, (sbyte*)idBytes, c2paStream);
                 if (ret == -1)
                     C2pa.CheckError();
+                C2pa.ThrowIfCallbackFailed();
             }
         }
     }
@@ -359,9 +423,9 @@ public partial class Builder : IDisposable
     {
         unsafe
         {
-            fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+            fixed (byte* formatBytes = Utils.ToUtf8CString(format))
             {
-                var ret = C2paBindings.builder_needs_placeholder(handle, (sbyte*)formatBytes);
+                var ret = C2paBindings.builder_needs_placeholder(Handle, (sbyte*)formatBytes);
                 if (ret == -1)
                     C2pa.CheckError();
                 return ret == 1;
@@ -377,9 +441,9 @@ public partial class Builder : IDisposable
         unsafe
         {
             C2paHashType hashType;
-            fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+            fixed (byte* formatBytes = Utils.ToUtf8CString(format))
             {
-                var ret = C2paBindings.builder_hash_type(handle, (sbyte*)formatBytes, &hashType);
+                var ret = C2paBindings.builder_hash_type(Handle, (sbyte*)formatBytes, &hashType);
                 if (ret == -1)
                     C2pa.CheckError();
             }
@@ -401,10 +465,10 @@ public partial class Builder : IDisposable
     {
         unsafe
         {
-            fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+            fixed (byte* formatBytes = Utils.ToUtf8CString(format))
             {
                 byte* manifest = null;
-                var ret = C2paBindings.builder_placeholder(handle, (sbyte*)formatBytes, &manifest);
+                var ret = C2paBindings.builder_placeholder(Handle, (sbyte*)formatBytes, &manifest);
                 if (ret == -1)
                     C2pa.CheckError();
                 var bytes = new byte[ret];
@@ -426,13 +490,13 @@ public partial class Builder : IDisposable
     {
         unsafe
         {
-            fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format + '\0'))
+            fixed (byte* formatBytes = Utils.ToUtf8CString(format))
             fixed (byte* manifestBytes = manifest)
             {
                 byte* result = null;
                 try
                 {
-                    var length = C2paBindings.builder_compose_manifest(handle, (sbyte*)formatBytes,
+                    var length = C2paBindings.builder_compose_manifest(Handle, (sbyte*)formatBytes,
                         manifestBytes, (nuint)manifest.Length, &result);
                     if (length == -1)
                         C2pa.CheckError();
@@ -462,22 +526,31 @@ public partial class Builder : IDisposable
     /// </remarks>
     public byte[] SignEmbeddable(string format)
     {
-        unsafe
+        C2pa.ClearCallbackException();
+        try
         {
-            fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+            unsafe
             {
-                byte* manifest = null;
-                var ret = C2paBindings.builder_sign_embeddable(handle, (sbyte*)formatBytes, &manifest);
-                if (ret == -1)
-                    C2pa.CheckError();
-                var bytes = new byte[ret];
-                if (ret > 0 && manifest != null)
+                fixed (byte* formatBytes = Utils.ToUtf8CString(format))
                 {
-                    Marshal.Copy((nint)manifest, bytes, 0, bytes.Length);
-                    C2paBindings.free(manifest);
+                    byte* manifest = null;
+                    var ret = C2paBindings.builder_sign_embeddable(Handle, (sbyte*)formatBytes, &manifest);
+                    if (ret == -1)
+                        C2pa.CheckError();
+                    var bytes = new byte[ret];
+                    if (ret > 0 && manifest != null)
+                    {
+                        Marshal.Copy((nint)manifest, bytes, 0, bytes.Length);
+                        C2paBindings.free(manifest);
+                    }
+                    C2pa.ThrowIfCallbackFailed();
+                    return bytes;
                 }
-                return bytes;
             }
+        }
+        finally
+        {
+            C2pa.ClearCallbackException();
         }
     }
 
@@ -502,7 +575,7 @@ public partial class Builder : IDisposable
         {
             fixed (ulong* p = flat)
             {
-                var ret = C2paBindings.builder_set_data_hash_exclusions(handle, p, (nuint)exclusions.Count);
+                var ret = C2paBindings.builder_set_data_hash_exclusions(Handle, p, (nuint)exclusions.Count);
                 if (ret != 0)
                     C2pa.CheckError();
             }
@@ -517,7 +590,7 @@ public partial class Builder : IDisposable
     {
         unsafe
         {
-            var ret = C2paBindings.builder_set_fixed_size_merkle(handle, fixedSizeKb);
+            var ret = C2paBindings.builder_set_fixed_size_merkle(Handle, fixedSizeKb);
             if (ret == -1)
                 C2pa.CheckError();
         }
@@ -533,7 +606,7 @@ public partial class Builder : IDisposable
         {
             fixed (byte* dataPtr = data)
             {
-                var ret = C2paBindings.builder_hash_mdat_bytes(handle, mdatId, dataPtr, (nuint)data.Length, largeSize ? (byte)1 : (byte)0);
+                var ret = C2paBindings.builder_hash_mdat_bytes(Handle, mdatId, dataPtr, (nuint)data.Length, largeSize ? (byte)1 : (byte)0);
                 if (ret == -1)
                     C2pa.CheckError();
             }
@@ -549,14 +622,104 @@ public partial class Builder : IDisposable
         using var c2paStream = new StreamAdapter(stream);
         unsafe
         {
-            fixed (byte* formatBytes = Encoding.UTF8.GetBytes(format))
+            fixed (byte* formatBytes = Utils.ToUtf8CString(format))
             {
-                var ret = C2paBindings.builder_update_hash_from_stream(handle, (sbyte*)formatBytes, c2paStream);
+                var ret = C2paBindings.builder_update_hash_from_stream(Handle, (sbyte*)formatBytes, c2paStream);
                 if (ret == -1)
                     C2pa.CheckError();
+                ReleaseOnCallbackFailure();
             }
         }
     }
 
+    // A callback failure the native SDK recovered from can leave misleading state in the builder,
+    // such as an ingredient recorded with a data-hash mismatch, so the builder is released.
+    private unsafe void ReleaseOnCallbackFailure()
+    {
+        try
+        {
+            C2pa.ThrowIfCallbackFailed();
+        }
+        catch
+        {
+            if (handle != null)
+            {
+                C2paBindings.free(handle);
+                handle = null;
+            }
+            throw;
+        }
+    }
+
     public static string GenerateInstanceID() => $"xmp:iid:{Guid.NewGuid()}";
+
+    private static StringComparison PathComparison =>
+        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    // Resolves the full path and a final symbolic link, so aliases of the same file compare equal and
+    // writing through a link replaces its target rather than the link.
+    private static string ResolvePath(string path)
+    {
+        var fullPath = Path.GetFullPath(path);
+        var file = new FileInfo(fullPath);
+        return file.LinkTarget == null ? fullPath : file.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? fullPath;
+    }
+
+    // The input is open with FileShare.Read, so an exclusive open of the output fails when it is the same file,
+    // including through aliases that path comparison misses, such as symlinked directories or case-insensitive mounts.
+    // On Unix, FileShare is emulated with advisory locks, so this is best effort (no NFS or disabled locking). An
+    // undetected alias can't corrupt the input, because WriteFile renames the complete output into place.
+    private static void ThrowIfInUse(string path)
+    {
+        if (!File.Exists(path))
+            return;
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        }
+        catch (IOException ex) when (ex is not FileNotFoundException and not DirectoryNotFoundException)
+        {
+            throw new IOException($"The output file '{path}' is the input file or is in use by another process.", ex);
+        }
+    }
+
+    private static T WriteFile<T>(string path, bool overwrite, Func<Stream, T> write)
+    {
+        if (!overwrite && File.Exists(path))
+            throw new IOException($"The file '{path}' already exists.");
+
+        var directory = Path.GetDirectoryName(path) ?? throw new ArgumentException($"'{path}' is not a file path.", nameof(path));
+        var tempPath = Path.Combine(directory, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            T result;
+            using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+            {
+                result = write(stream);
+                stream.Flush(flushToDisk: true);
+            }
+
+            // Without overwrite, the move also fails if the destination was created while writing. On Unix this
+            // is best effort: File.Move checks for the destination and then renames, so a file created between
+            // the two can still be replaced.
+            File.Move(tempPath, path, overwrite);
+            return result;
+        }
+        catch
+        {
+            TryDelete(tempPath);
+            throw;
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
 }

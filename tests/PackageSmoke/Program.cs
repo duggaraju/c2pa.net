@@ -1,7 +1,6 @@
 // Copyright (c) All Contributors. All Rights Reserved. Licensed under the MIT License (MIT). See License.md in the repository root for more information.
 
 using ContentAuthenticity;
-using ContentAuthenticity.Bindings;
 using System.Runtime.InteropServices;
 using ValidationState = ContentAuthenticity.Schema.Reader.ValidationStateEnum;
 
