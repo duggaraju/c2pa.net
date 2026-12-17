@@ -70,6 +70,28 @@ If configuring a reader with an asset or a builder with a definition or archive
 throws `C2paException`, the native call has consumed its handle. Dispose the
 wrapper as usual (including with `using`), and create a new one to retry.
 
+#### Lifetimes and callback failures
+
+- `Dispose` is idempotent on `Context`, `ContextBuilder`, `Reader`, `Builder`
+  and `C2paSettings`. Using a disposed or consumed wrapper throws
+  `ObjectDisposedException`.
+- Readers and builders keep the context's callbacks (signer, progress, HTTP
+  resolver) alive, so you can dispose the context, its readers and its
+  builders in any order. The callbacks are released once all of them are
+  disposed.
+- Exceptions thrown by your streams, signers, progress callback or HTTP
+  resolver never cross into native code. When such an exception makes the
+  operation fail, the resulting `C2paException` carries it as
+  `InnerException`. A progress callback that throws cancels the operation.
+- A stream, signer or progress exception always fails the operation, even
+  when the native SDK recovers from it. Without this, a failed read while
+  hashing would be reported as a data-hash mismatch. A reader, or a builder
+  whose state the failed callback changed, is released and later use throws
+  `ObjectDisposedException`.
+- HTTP resolver failures are best-effort because some fetches, such as OCSP,
+  are optional. They fail the operation only when the SDK cannot continue
+  without the fetched data.
+
 ### Create a typed manifest definition and sign an asset
 
 ```csharp
@@ -116,6 +138,37 @@ var output = "./my-image.signed.jpg";
 // Sign using the signer configured on the context.
 builder.Sign(input, output);
 ```
+
+#### File signing guarantees
+
+`Sign(string input, string output, ...)` only reads `input`. It writes the
+signed asset to a temporary file next to `output` and renames it into place
+only after signing succeeds. So a failure leaves an existing `output`
+unchanged, doesn't create a missing one, and removes the temporary file.
+
+- An existing `output` is replaced only if you pass `overwrite: true`.
+  Otherwise `Sign` throws `IOException`. That includes a file created at
+  `output` while signing is in progress. On Unix this last check is best
+  effort, because .NET checks for the file and renames in two steps.
+- An `output` path that is the input path, after resolving relative paths,
+  `..` segments and a final symbolic link, throws `ArgumentException`. With
+  `overwrite: true`, `Sign` also tries an exclusive open of an existing
+  `output`. It throws `IOException` if `output` is the input through another
+  alias, such as a symlinked directory or a case-insensitive mount, or if
+  another process holds it open. On Unix this check relies on advisory file
+  locks, so it's best effort. It doesn't work on NFS, on file systems without
+  lock support, or when `DOTNET_SYSTEM_IO_DISABLEFILELOCKING` is set. Even
+  then the input is never partially overwritten, because the output is
+  renamed into place: an undetected alias replaces the input with the
+  complete signed file.
+- `ToArchive(string path, bool overwrite = false)` follows the same rules.
+- The stream overloads write directly to the streams you pass and don't
+  dispose them. If signing fails, the destination stream may hold partial
+  output, so it's up to you whether to keep it.
+
+> **Migration:** up to v0.92.8, `Sign(string, string)` and `ToArchive(string)`
+> overwrote existing files, and `ToArchive` didn't truncate a longer file.
+> Pass `overwrite: true` to keep replacing existing files.
 
 ### Verify an asset
 

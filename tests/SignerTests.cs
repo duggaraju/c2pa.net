@@ -201,7 +201,7 @@ public sealed class SignerTests
     }
 
     [Fact]
-    public void FromIdentity_WithManagedSigners_CreatesCombinedSignerOrThrowsNativeException()
+    public void FromIdentity_WithManagedSigners_ReservesTheClaimSignatureSize()
     {
         using var c2paSigner = new CountingRsaSigner();
         using var identitySigner = new CountingRsaSigner();
@@ -213,14 +213,12 @@ public sealed class SignerTests
             Roles = ["creator"]
         };
 
-        var exception = Record.Exception(() =>
-        {
-            using var signer = new Signer(options);
+        using var plainRsaSigner = new CountingRsaSigner();
+        using var plainSigner = new Signer(plainRsaSigner);
+        using var signer = new Signer(options);
 
-            Assert.True(signer.ReserveSize >= 0);
-        });
-
-        Assert.True(exception == null || exception is C2paException);
+        Assert.True(plainSigner.ReserveSize > 0);
+        Assert.Equal(plainSigner.ReserveSize, signer.ReserveSize);
     }
 
     [Fact]

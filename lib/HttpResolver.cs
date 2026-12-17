@@ -128,10 +128,15 @@ internal sealed unsafe class C2paHttpResolver : IDisposable
         return resolver.nativeResolver;
     }
 
+    /// <summary>
+    /// Hands the native resolver to a native owner and returns the handle that must
+    /// stay allocated for as long as that owner can invoke the callback.
+    /// </summary>
     public GCHandle DetachHandle()
     {
         var detachedHandle = handle;
         handle = default;
+        nativeResolver = null;
         return detachedHandle;
     }
 
@@ -166,7 +171,8 @@ internal sealed unsafe class C2paHttpResolver : IDisposable
         }
         catch (Exception ex)
         {
-            C2pa.SetError("Other", ex.Message);
+            // Resolver failures are not fatal: the SDK treats some fetches, such as OCSP, as best effort.
+            C2pa.ReportCallbackException(ex, fatal: false);
             response->status = 0;
             response->body = null;
             response->body_len = 0;
