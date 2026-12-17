@@ -164,66 +164,43 @@ whichever client sends them. `verify.max_manifest_response_size` (default
 10 MiB) caps the remote manifests that are accepted. To read without network
 access, set `{"verify":{"remote_manifest_fetch":false}}`.
 
-- **Without a resolver** the native HTTP client sends the requests, following
+- **Without a resolver** the native HTTP client sends the requests. It follows
   `core.allowed_network_hosts`, `core.allow_redirects` and
-  `core.http_request_timeout_in_ms`. A request in progress can't be canceled.
+  `core.http_request_timeout_in_ms`, refuses requests to link-local and
+  cloud-metadata addresses, and refuses redirects to loopback, private and
+  other internal addresses.
 - **With `ContextBuilder.SetHttpResolver`** the resolver sends every request
-  instead, and those `core` network settings don't apply to it. A custom
-  `IHttpResolver` must enforce its own host policy, timeout and response size
-  limit. Resolver failures are best-effort, so a read or sign fails only when it
+  instead, and none of those native settings or checks apply: the resolver
+  decides which hosts, redirects, timeouts and response sizes it accepts.
+  Resolver failures are best-effort, so a read or sign fails only when it
   can't continue without the response. It then throws a `C2paException` whose
   `InnerException` is the resolver's exception, or `OperationCanceledException`
   when the operation is canceled.
-- **`new HttpResolver()`** owns a client with the native client's defaults: a
-  10 second timeout, a 10 MiB response limit and up to 10 redirects. It connects
-  only to public addresses, checking the addresses each host resolves to on the
-  first request and on every redirect, so loopback, private, link-local and
-  cloud-metadata endpoints can't be reached, even through a host name that
-  resolves to them. It doesn't use a proxy.
 - **`new HttpResolver(httpClient)`** sends requests with `httpClient` exactly as
-  it is configured, and never disposes it. Use it for a proxy, an allow-list,
-  other limits, or a local timestamp server. The client's handler must support
-  synchronous sends, as `SocketsHttpHandler` does for HTTP/1.1. Failures are the
-  client's own exceptions, such as `HttpRequestException`, or
-  `TaskCanceledException` with an inner `TimeoutException` for a timeout.
+  it is configured, and never disposes it. Put your checks on the client: host
+  and address checks in `SocketsHttpHandler.ConnectCallback`, which also runs
+  for every redirect, and limits in `Timeout`, `MaxResponseContentBufferSize`
+  and `MaxAutomaticRedirections`. The handler must support synchronous sends,
+  as `SocketsHttpHandler` does for HTTP/1.1.
+- **`new HttpResolver()`** uses a default `HttpClient`, which follows up to 50
+  redirects to any address, buffers responses up to 2 GB, waits up to 100
+  seconds and uses the system proxy. Use it only for URLs you trust.
+
+When the URLs come from untrusted assets, start from the CLI sample's
+[`GuardedHttpClient`](example/Cli/GuardedHttpClient.cs). It connects only to
+public addresses, checking the addresses each host resolves to on the first
+request and on every redirect, so loopback, private, link-local and
+cloud-metadata endpoints can't be reached, even through a host name that
+resolves to them. It applies the native client's limits of 10 seconds, 10 MiB
+and 10 redirects, and doesn't use a proxy. Adapt it to add a host allow-list or
+to reach a local timestamp server.
 
 ```csharp
-var handler = new SocketsHttpHandler
-{
-    MaxAutomaticRedirections = 5,
-    // Runs for the first request and for every redirect.
-    ConnectCallback = async (context, cancellationToken) =>
-    {
-        if (!context.DnsEndPoint.Host.EndsWith(".example.com", StringComparison.OrdinalIgnoreCase))
-            throw new HttpRequestException($"{context.DnsEndPoint.Host} isn't an allowed host.");
-
-        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-        try
-        {
-            await socket.ConnectAsync(context.DnsEndPoint, cancellationToken);
-            return new NetworkStream(socket, ownsSocket: true);
-        }
-        catch
-        {
-            socket.Dispose();
-            throw;
-        }
-    },
-};
-using var httpClient = new HttpClient(handler)
-{
-    Timeout = TimeSpan.FromSeconds(5),
-    MaxResponseContentBufferSize = 4 * 1024 * 1024,
-};
+using var httpClient = GuardedHttpClient.Create();
 using var contextBuilder = new ContextBuilder();
 contextBuilder.SetHttpResolver(new HttpResolver(httpClient));
 using var context = contextBuilder.Build();
 ```
-
-Migrating from earlier versions: `new HttpResolver()` used a default
-`HttpClient`, which follows up to 50 redirects to any address, buffers
-responses up to 2 GB and waits up to 100 seconds. It now applies the defaults
-above, so pass your own `HttpClient` where you need more.
 
 ### Create a typed manifest definition and sign an asset
 
