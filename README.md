@@ -360,6 +360,20 @@ the manifest box automatically.
 
 See the [native embeddable API guide](c2pa-rs/docs/embeddable-api.md) for details.
 
+### Native interop
+
+The generated P/Invoke layer in `ContentAuthenticity.Bindings` is internal. Use
+the managed `Context`, `Reader`, `Builder`, `Settings` and signer types instead
+of native handles. Native strings are passed to the SDK as NUL-terminated UTF-8.
+
+| Removed from the public API | Use instead |
+| --- | --- |
+| `ContentAuthenticity.Bindings.SigningAlg`, `C2paBuilderIntent`, `C2paDigitalSourceType`, `C2paHashType`, `C2paProgressPhase` | The same enums in the `ContentAuthenticity` namespace. |
+| `C2paBindings`, native handle structs, and the implicit `Builder`/`Context` pointer conversions | The managed APIs above. |
+| `C2pa.CheckError()` and `C2pa.SetError()` | Catch `C2paException` from managed calls. |
+| `Utils.FromCString`, `Utils.FromCStringArray`, `GCHandleCollection`, `NativeMemoryManager<T>` | None; they were internal helpers. |
+| `JsonExtensions.AssertionTypeConverter` | `JsonExtensions.JsonSerializerOptions()`, which registers it. |
+
 ## Prerequisites
 
 - [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) or later
@@ -597,10 +611,9 @@ published output before uploading it.
 
 ## Project Structure
 
-- `lib/` - Main .NET bindings library (ContentAuthenticity.Bindings)
+- `lib/` - Main .NET library (`ContentAuthenticity`), with internal P/Invoke bindings generated from `c2pa.h`
 - `tests/` - Unit and integration tests
 - `example/` - Example CLI application demonstrating usage
-- `generator/` - Code generator for creating .NET bindings from Rust
 - `c2pa-rs/` - Git submodule containing the Rust c2pa library
 
 ## Troubleshooting

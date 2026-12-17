@@ -4,7 +4,6 @@ using Azure.CodeSigning;
 using Azure.CodeSigning.Models;
 using Azure.Core;
 using ContentAuthenticity;
-using ContentAuthenticity.Bindings;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
