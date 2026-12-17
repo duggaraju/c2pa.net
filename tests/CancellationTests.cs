@@ -200,6 +200,38 @@ public class CancellationTests
         }
     }
 
+    [Theory]
+    [InlineData(C2paProgressPhase.Hashing)]
+    [InlineData(C2paProgressPhase.Signing)]
+    public void SignFile_CanceledMidOperation_LeavesExistingOutputUnchanged(C2paProgressPhase cancelAt)
+    {
+        var directory = Directory.CreateTempSubdirectory("c2pa-cancel-").FullName;
+        try
+        {
+            var output = Path.Combine(directory, "output.jpg");
+            byte[] existing = [1, 2, 3];
+            File.WriteAllBytes(output, existing);
+            using var cts = new CancellationTokenSource();
+            using var context = new Context();
+            using var builder = CreateBuilder(context);
+            var progress = new SyncProgress<OperationProgress>(report =>
+            {
+                if (report.Phase == cancelAt)
+                    cts.Cancel();
+            });
+
+            Assert.Throws<OperationCanceledException>(() =>
+                builder.Sign(Fixture("no_manifest.jpg"), output, signer: CreateSignerInfo(), overwrite: true, progress: progress, cancellationToken: cts.Token));
+
+            Assert.Equal(existing, File.ReadAllBytes(output));
+            Assert.Equal(["output.jpg"], Directory.GetFiles(directory).Select(Path.GetFileName));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     [Fact]
     public void ArchiveOperations_HonorContextCancel()
     {

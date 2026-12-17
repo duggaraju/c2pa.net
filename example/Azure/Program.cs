@@ -11,10 +11,10 @@ partial class Program
     public static void Main(string[] args)
     {
         Console.WriteLine("Version: {0}", C2pa.Version);
-        Console.WriteLine("Supprted Extensions: {0}", string.Join(",", C2pa.SupportedMimeTypes));
+        Console.WriteLine("Supported Extensions: {0}", string.Join(",", C2pa.SupportedMimeTypes));
 
-        if (args.Length != 2)
-            throw new ArgumentNullException(nameof(args), "No filename was provided.");
+        if (args.Length is < 1 or > 2)
+            throw new ArgumentException("Usage: Azure <input-file> [<output-file>]", nameof(args));
 
         string inputFile = args[0];
         string? outputFile = args.Length > 1 ? args[1] : null;
@@ -24,22 +24,25 @@ partial class Program
         if (!File.Exists(inputFile))
             throw new IOException($"No file exists with the filename of {inputFile}.");
 
-        var json = File.ReadAllText("settings.json");
+        var json = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "settings.json"));
         using var contextBuilder = new ContextBuilder();
         contextBuilder.SetHttpResolver(new HttpResolver());
         contextBuilder.SetSettings(json);
 
-        var credential = new DefaultAzureCredential(true);
-        var config = new TrustedSignerConfiguration
+        if (outputFile != null)
         {
-            EndpointUri = "https://eus.codesigning.azure.net/",
-            AccountName = "rai-provenance-sign",
-            CertificateProfile = "rai-poc-provenance-sign",
-            Algorithm = SigningAlg.Ps384,
-            TimeAuthorityUrl = new("http://timestamp.digicert.com"),
-        };
-        TrustedSigner signer = new(credential, config);
-        contextBuilder.SetSigner(signer);
+            var credential = new DefaultAzureCredential(true);
+            var config = new TrustedSignerConfiguration
+            {
+                EndpointUri = "https://eus.codesigning.azure.net/",
+                AccountName = "rai-provenance-sign",
+                CertificateProfile = "rai-poc-provenance-sign",
+                Algorithm = SigningAlg.Ps384,
+                TimeAuthorityUrl = new("http://timestamp.digicert.com"),
+            };
+            TrustedSigner signer = new(credential, config);
+            contextBuilder.SetSigner(signer);
+        }
 
         using var context = contextBuilder.Build();
         if (outputFile == null)
@@ -90,7 +93,7 @@ partial class Program
         };
 
         using var builder = new Builder(context).WithDefinition(manifest);
-        builder.Sign(inputFile, outputFile);
+        builder.Sign(inputFile, outputFile, overwrite: true);
 
         ValidateFile(context, outputFile);
     }
