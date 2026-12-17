@@ -272,6 +272,38 @@ var output = "./my-image.signed.jpg";
 builder.Sign(input, output);
 ```
 
+#### File signing guarantees
+
+`Sign(string input, string output, ...)` only reads `input`. It writes the
+signed asset to a temporary file next to `output` and renames it into place
+only after signing succeeds. So a failure or cancellation leaves an existing
+`output` unchanged, doesn't create a missing one, and removes the temporary
+file.
+
+- An existing `output` is replaced only if you pass `overwrite: true`.
+  Otherwise `Sign` throws `IOException`. That includes a file created at
+  `output` while signing is in progress. On Unix this last check is best
+  effort, because .NET checks for the file and renames in two steps.
+- An `output` path that is the input path, after resolving relative paths,
+  `..` segments and a final symbolic link, throws `ArgumentException`. With
+  `overwrite: true`, `Sign` also tries an exclusive open of an existing
+  `output`. It throws `IOException` if `output` is the input through another
+  alias, such as a symlinked directory or a case-insensitive mount, or if
+  another process holds it open. On Unix this check relies on advisory file
+  locks, so it's best effort. It doesn't work on NFS, on file systems without
+  lock support, or when `DOTNET_SYSTEM_IO_DISABLEFILELOCKING` is set. Even
+  then the input is never partially overwritten, because the output is
+  renamed into place: an undetected alias replaces the input with the
+  complete signed file.
+- `ToArchive(string path, bool overwrite = false, ...)` follows the same rules.
+- The stream overloads write directly to the streams you pass and don't
+  dispose them. If signing fails, the destination stream may hold partial
+  output, so it's up to you whether to keep it.
+
+> **Migration:** up to v0.92.8, `Sign(string, string)` and `ToArchive(string)`
+> overwrote existing files, and `ToArchive` didn't truncate a longer file.
+> Pass `overwrite: true` to keep replacing existing files.
+
 ### Advanced: Staple OCSP responses
 
 Set `ISigner.OcspResponses` to embed pre-fetched, DER-encoded OCSP responses

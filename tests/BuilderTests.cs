@@ -150,46 +150,60 @@ public class BuilderTests
     }
 
     [Fact]
-    public void FromContext_WithManifestDefinition_ShouldCreateBuilder()
+    public void WithDefinition_EmptyDefinition_SignsWithDefaults()
     {
-        // Arrange
-        var manifest = new ManifestDefinition();
+        var store = SignAndRead(builder => builder.WithDefinition(new ManifestDefinition()));
 
-        // Act
-        var exception = Record.Exception(() =>
-        {
-            using var contextBuilder = new ContextBuilder();
-            using var context = contextBuilder.Build();
-            using var builder = new Builder(context).WithDefinition(manifest);
-        });
-
-        // Assert - Should not throw during creation, actual functionality depends on native library
-        // We can't test the full functionality without the native C2PA library being properly set up
-        Assert.True(exception == null || exception is C2paException);
+        var manifest = store.Manifests![store.ActiveManifest!];
+        Assert.Matches("^urn:c2pa:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", manifest.Label);
+        Assert.Null(manifest.Title);
+        Assert.Equal(["c2pa-rs"], manifest.ClaimGeneratorInfo!.Select(info => info.Name));
+        AssertSignedWithTestCertificate(store);
     }
 
     [Fact]
-    public void WithDefinition_WithValidJson_ShouldCreateBuilder()
+    public void WithDefinition_Json_IsUsedWhenSigning()
     {
-        // Arrange
-        var manifest = new ManifestDefinition
+        var json = new ManifestDefinition
         {
             Format = "jpeg",
             Title = "Test Image",
-            Vendor = "Test Vendor",
-        };
-        var json = manifest.ToJson();
+            Vendor = "example",
+        }.ToJson();
 
-        // Act
-        var exception = Record.Exception(() =>
-        {
-            using var contextBuilder = new ContextBuilder();
-            using var context = contextBuilder.Build();
-            using var builder = new Builder(context).WithDefinition(json);
-        });
+        var store = SignAndRead(builder => builder.WithDefinition(json));
 
-        // Assert - Should not throw during creation, actual functionality depends on native library
-        Assert.True(exception == null || exception is C2paException);
+        var manifest = store.Manifests![store.ActiveManifest!];
+        Assert.Equal("Test Image", manifest.Title);
+        Assert.EndsWith(":example", manifest.Label);
+        AssertSignedWithTestCertificate(store);
+    }
+
+    private static void AssertSignedWithTestCertificate(ManifestStore store)
+    {
+        Assert.Equal(ContentAuthenticity.Schema.Reader.ValidationStateEnum.Valid, store.ValidationState);
+        Assert.Equal(["signingCredential.untrusted"], store.ValidationStatus!.Select(status => status.Code));
+    }
+
+    private static ManifestStore SignAndRead(Func<Builder, Builder> configure)
+    {
+        var signer = new SignerInfo(
+            SigningAlg.Ps256,
+            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "certs", "rs256.pub")),
+            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "certs", "rs256.pem")));
+        using var contextBuilder = new ContextBuilder();
+        contextBuilder.SetSigner(signer);
+        using var context = contextBuilder.Build();
+        using var builder = configure(new Builder(context));
+        builder.SetIntent(C2paBuilderIntent.Create, C2paDigitalSourceType.DigitalCapture);
+        using var source = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "no_manifest.jpg"));
+        using var destination = new MemoryStream();
+
+        builder.Sign(source, destination, "image/jpeg");
+
+        destination.Position = 0;
+        using var reader = new Reader(context).WithStream(destination, "image/jpeg");
+        return reader.Store;
     }
 
     [Fact]
