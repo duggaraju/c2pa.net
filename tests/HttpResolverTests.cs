@@ -8,307 +8,82 @@ namespace ContentAuthenticity.Tests;
 
 public class HttpResolverTests
 {
-    private const int Limit = 64;
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
     private static readonly Uri Url = new("https://manifests.example/manifest.c2pa");
 
     private static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, name);
 
     [Theory]
-    [InlineData((long)Limit, Limit)]
-    [InlineData(null, Limit)]
-    [InlineData(10L, Limit)]
-    [InlineData(0L, Limit)]
-    [InlineData((long)Limit, 40)]
-    [InlineData(null, 0)]
-    public void Resolve_ReturnsBodiesWithinTheLimit(long? declaredLength, int length)
+    [InlineData("127.0.0.1", true)]
+    [InlineData("10.1.2.3", true)]
+    [InlineData("172.16.0.1", true)]
+    [InlineData("172.32.0.1", false)]
+    [InlineData("192.168.0.1", true)]
+    [InlineData("100.64.0.1", true)]
+    [InlineData("169.254.169.254", true)]
+    [InlineData("0.0.0.0", true)]
+    [InlineData("203.0.113.7", true)]
+    [InlineData("224.0.0.1", true)]
+    [InlineData("8.8.8.8", false)]
+    [InlineData("::1", true)]
+    [InlineData("::", true)]
+    [InlineData("fc00::1", true)]
+    [InlineData("fd00:ec2::254", true)]
+    [InlineData("fe80::1", true)]
+    [InlineData("ff02::1", true)]
+    [InlineData("::ffff:127.0.0.1", true)]
+    [InlineData("::ffff:8.8.8.8", false)]
+    [InlineData("2606:4700:4700::1111", false)]
+    public void IsNonGlobal_ClassifiesAddressesLikeTheNativeResolver(string address, bool nonGlobal)
     {
-        var body = CreateBody(length);
-        using var handler = new FakeHandler(_ => Respond(HttpStatusCode.OK, new ChunkedStream(body), declaredLength));
-        using var resolver = CreateResolver(handler, new HttpResolverOptions { MaxResponseBytes = Limit });
-
-        var response = resolver.Resolve(Get(Url), CancellationToken.None);
-
-        Assert.Equal(200, response.Status);
-        Assert.Equal(body, response.Body);
+        Assert.Equal(nonGlobal, NetworkGuard.IsNonGlobal(IPAddress.Parse(address)));
     }
 
     [Theory]
-    [InlineData(Limit + 1L, Limit + 1L, 0)]
-    [InlineData(Limit + 1L, 10L, 0)]
-    [InlineData(null, Limit + 1L, Limit + 1)]
-    [InlineData(10L, Limit + 1L, Limit + 1)]
-    [InlineData(null, long.MaxValue, Limit + 1)]
-    public void Resolve_RejectsBodiesOverTheLimitWithoutReadingThemFully(long? declaredLength, long length, int expectedBytesRead)
+    [InlineData("127.0.0.1")]
+    [InlineData("localhost")]
+    [InlineData("[::1]")]
+    public void DefaultResolver_RefusesInternalHosts(string host)
     {
-        var stream = new ChunkedStream(length);
-        using var handler = new FakeHandler(_ => Respond(HttpStatusCode.OK, stream, declaredLength));
-        using var resolver = CreateResolver(handler, new HttpResolverOptions { MaxResponseBytes = Limit });
-
-        var exception = Assert.Throws<HttpResolverPolicyException>(() => resolver.Resolve(Get(Url), CancellationToken.None));
-
-        Assert.Equal(HttpResolverPolicyViolation.ResponseTooLarge, exception.Violation);
-        Assert.Equal(expectedBytesRead, stream.BytesRead);
-        Assert.True(stream.Disposed);
-    }
-
-    [Fact]
-    public void OfflineOptions_SendNoRequests()
-    {
-        using var handler = new FakeHandler(_ => Respond(HttpStatusCode.OK, []));
-        using var resolver = CreateResolver(handler, HttpResolverOptions.Offline);
-
-        var exception = Assert.Throws<HttpResolverPolicyException>(() => resolver.Resolve(Get(Url), CancellationToken.None));
-
-        Assert.Equal(HttpResolverPolicyViolation.HostNotAllowed, exception.Violation);
-        Assert.Empty(handler.Requests);
-    }
-
-    [Theory]
-    [InlineData("example.com", "https://example.com/m", true)]
-    [InlineData("example.com", "http://example.com/m", true)]
-    [InlineData("EXAMPLE.com.", "https://Example.COM/m", true)]
-    [InlineData("example.com", "https://example.com:8443/m", false)]
-    [InlineData("example.com:8443", "https://example.com:8443/m", true)]
-    [InlineData("example.com:8443", "https://example.com/m", false)]
-    [InlineData("*.example.com", "https://cdn.example.com/m", true)]
-    [InlineData("*.example.com", "https://example.com/m", false)]
-    [InlineData("*.example.com", "https://badexample.com/m", false)]
-    [InlineData("https://example.com", "http://example.com/m", false)]
-    [InlineData("https://", "https://any.example/m", true)]
-    [InlineData("https://", "http://any.example/m", false)]
-    [InlineData("[0:0::1]:8080", "http://[::1]:8080/m", true)]
-    [InlineData("169.254.169.254", "http://169.254.169.254/latest", true)]
-    public void AllowedHosts_UseTheNativePatternSyntax(string pattern, string url, bool allowed)
-    {
-        using var handler = new FakeHandler(_ => Respond(HttpStatusCode.OK, []));
-        using var resolver = CreateResolver(handler, new HttpResolverOptions { AllowedHosts = [pattern] });
-
-        var exception = Record.Exception(() => resolver.Resolve(Get(new Uri(url)), CancellationToken.None));
-
-        if (allowed)
-        {
-            Assert.Null(exception);
-            Assert.Single(handler.Requests);
-        }
-        else
-        {
-            Assert.Equal(HttpResolverPolicyViolation.HostNotAllowed, Assert.IsType<HttpResolverPolicyException>(exception).Violation);
-            Assert.Empty(handler.Requests);
-        }
-    }
-
-    [Theory]
-    [InlineData("example.com:port")]
-    [InlineData("example.com/path")]
-    [InlineData("")]
-    public void AllowedHosts_RejectInvalidPatterns(string pattern)
-    {
-        Assert.Throws<ArgumentException>(() => new HttpResolver(new HttpResolverOptions { AllowedHosts = [pattern] }));
-    }
-
-    [Theory]
-    [InlineData("http://169.254.169.254/latest/meta-data", false)]
-    [InlineData("http://2852039166/latest/meta-data", false)]
-    [InlineData("http://[::ffff:169.254.169.254]/", false)]
-    [InlineData("http://[fe80::1%25eth0]/", false)]
-    [InlineData("http://[fd00:ec2::254]/", false)]
-    [InlineData("http://127.0.0.1/", true)]
-    [InlineData("http://10.0.0.1/", true)]
-    public void DefaultOptions_BlockLinkLocalAndMetadataHosts(string url, bool allowed)
-    {
-        using var handler = new FakeHandler(_ => Respond(HttpStatusCode.OK, []));
-        using var resolver = CreateResolver(handler);
-
-        var exception = Record.Exception(() => resolver.Resolve(Get(new Uri(url)), CancellationToken.None));
-
-        Assert.Equal(allowed, exception == null);
-        Assert.Equal(allowed ? 1 : 0, handler.Requests.Count);
-    }
-
-    [Theory]
-    [InlineData("file:///etc/passwd")]
-    [InlineData("ftp://example.com/manifest")]
-    public void Resolve_RejectsNonHttpUrls(string url)
-    {
-        using var handler = new FakeHandler(_ => Respond(HttpStatusCode.OK, []));
-        using var resolver = CreateResolver(handler);
-
-        var exception = Assert.Throws<HttpResolverPolicyException>(() => resolver.Resolve(Get(new Uri(url)), CancellationToken.None));
-
-        Assert.Equal(HttpResolverPolicyViolation.UnsupportedScheme, exception.Violation);
-        Assert.Empty(handler.Requests);
-    }
-
-    [Fact]
-    public void Redirects_PreserveTheRequestAndDropCredentials()
-    {
-        using var handler = new FakeHandler(request => request.RequestUri!.AbsolutePath == "/start"
-            ? Redirect(HttpStatusCode.TemporaryRedirect, "/next")
-            : Respond(HttpStatusCode.OK, "ok"u8.ToArray()));
-        using var resolver = CreateResolver(handler);
-
-        var response = resolver.Resolve(new HttpResolverRequest
-        {
-            Url = new Uri("https://manifests.example/start"),
-            Method = "POST",
-            Headers = new Dictionary<string, string>
-            {
-                ["Authorization"] = "Bearer secret",
-                ["Cookie"] = "session=secret",
-                ["X-Request"] = "kept",
-                ["Content-Type"] = "application/ocsp-request",
-            },
-            Body = "payload"u8.ToArray(),
-        }, CancellationToken.None);
-
-        Assert.Equal("ok"u8.ToArray(), response.Body);
-        Assert.Collection(
-            handler.Requests,
-            first => Assert.True(first.Headers.ContainsKey("Authorization")),
-            second =>
-            {
-                Assert.Equal(new Uri("https://manifests.example/next"), second.Url);
-                Assert.Equal("POST", second.Method);
-                Assert.Equal("payload"u8.ToArray(), second.Body);
-                Assert.Equal("kept", second.Headers["X-Request"]);
-                Assert.Equal("application/ocsp-request", second.Headers["Content-Type"]);
-                Assert.DoesNotContain("Authorization", second.Headers.Keys);
-                Assert.DoesNotContain("Cookie", second.Headers.Keys);
-            });
-    }
-
-    [Theory]
-    [InlineData("http://127.0.0.1/manifest", HttpResolverPolicyViolation.RedirectTargetNotAllowed)]
-    [InlineData("http://localhost/manifest", HttpResolverPolicyViolation.RedirectTargetNotAllowed)]
-    [InlineData("http://cdn.localhost./manifest", HttpResolverPolicyViolation.RedirectTargetNotAllowed)]
-    [InlineData("http://10.1.2.3/manifest", HttpResolverPolicyViolation.RedirectTargetNotAllowed)]
-    [InlineData("http://172.16.0.1/manifest", HttpResolverPolicyViolation.RedirectTargetNotAllowed)]
-    [InlineData("http://192.168.0.1/manifest", HttpResolverPolicyViolation.RedirectTargetNotAllowed)]
-    [InlineData("http://100.64.0.1/manifest", HttpResolverPolicyViolation.RedirectTargetNotAllowed)]
-    [InlineData("http://169.254.169.254/latest", HttpResolverPolicyViolation.RedirectTargetNotAllowed)]
-    [InlineData("http://[::1]/manifest", HttpResolverPolicyViolation.RedirectTargetNotAllowed)]
-    [InlineData("http://[fc00::1]/manifest", HttpResolverPolicyViolation.RedirectTargetNotAllowed)]
-    [InlineData("http://0x7f.0.0.1/manifest", HttpResolverPolicyViolation.RedirectTargetNotAllowed)]
-    [InlineData("http://[::ffff:127.0.0.1]/manifest", HttpResolverPolicyViolation.RedirectTargetNotAllowed)]
-    [InlineData("//169.254.169.254/latest", HttpResolverPolicyViolation.RedirectTargetNotAllowed)]
-    [InlineData("file:///etc/passwd", HttpResolverPolicyViolation.UnsupportedScheme)]
-    [InlineData("https://other.example/manifest", HttpResolverPolicyViolation.HostNotAllowed)]
-    public void Redirects_RejectInternalAndDisallowedTargets(string location, HttpResolverPolicyViolation violation)
-    {
-        using var handler = new FakeHandler(_ => Redirect(HttpStatusCode.Found, location));
-        using var resolver = CreateResolver(handler, new HttpResolverOptions
-        {
-            AllowedHosts = violation == HttpResolverPolicyViolation.HostNotAllowed ? ["manifests.example"] : null,
-        });
-
-        var exception = Assert.Throws<HttpResolverPolicyException>(() => resolver.Resolve(Get(Url), CancellationToken.None));
-
-        Assert.Equal(violation, exception.Violation);
-        Assert.Single(handler.Requests);
-    }
-
-    [Fact]
-    public void Redirects_RejectInternalTargetsEvenWhenAllowed()
-    {
-        using var handler = new FakeHandler(_ => Redirect(HttpStatusCode.Found, "http://127.0.0.1/manifest"));
-        using var resolver = CreateResolver(handler, new HttpResolverOptions { AllowedHosts = ["manifests.example", "127.0.0.1"] });
-
-        var exception = Assert.Throws<HttpResolverPolicyException>(() => resolver.Resolve(Get(Url), CancellationToken.None));
-
-        Assert.Equal(HttpResolverPolicyViolation.RedirectTargetNotAllowed, exception.Violation);
-    }
-
-    [Fact]
-    public void Redirects_CanBeDisabled()
-    {
-        using var handler = new FakeHandler(_ => Redirect(HttpStatusCode.MovedPermanently, "https://manifests.example/moved"));
-        using var resolver = CreateResolver(handler, new HttpResolverOptions { AllowRedirects = false });
-
-        var exception = Assert.Throws<HttpResolverPolicyException>(() => resolver.Resolve(Get(Url), CancellationToken.None));
-
-        Assert.Equal(HttpResolverPolicyViolation.RedirectNotAllowed, exception.Violation);
-        Assert.Single(handler.Requests);
-    }
-
-    [Fact]
-    public void Redirects_StopAfterTheMaximum()
-    {
-        int hops = 0;
-        using var handler = new FakeHandler(_ => Redirect(HttpStatusCode.Found, $"/hop{++hops}"));
-        using var resolver = CreateResolver(handler);
-
-        var exception = Assert.Throws<HttpResolverPolicyException>(() => resolver.Resolve(Get(Url), CancellationToken.None));
-
-        Assert.Equal(HttpResolverPolicyViolation.TooManyRedirects, exception.Violation);
-        Assert.Equal(HttpResolverOptions.MaxRedirects + 1, handler.Requests.Count);
-    }
-
-    [Fact]
-    public void Timeouts_AreDistinctFromCancellation()
-    {
-        using var handler = new FakeHandler((_, token) =>
-        {
-            token.WaitHandle.WaitOne(Timeout);
-            token.ThrowIfCancellationRequested();
-            throw new InvalidOperationException("The request token wasn't canceled.");
-        });
-
-        using (var resolver = CreateResolver(handler, new HttpResolverOptions { RequestTimeout = TimeSpan.FromMilliseconds(100) }))
-        {
-            var exception = Assert.Throws<TimeoutException>(() => resolver.Resolve(Get(Url), CancellationToken.None));
-            Assert.IsAssignableFrom<OperationCanceledException>(exception.InnerException);
-        }
-
-        using (var client = new HttpClient(handler, disposeHandler: false) { Timeout = TimeSpan.FromMilliseconds(100) })
-        using (var resolver = new HttpResolver(client, new HttpResolverOptions { RequestTimeout = System.Threading.Timeout.InfiniteTimeSpan }))
-        {
-            Assert.Throws<TimeoutException>(() => resolver.Resolve(Get(Url), CancellationToken.None));
-        }
-
-        using (var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100)))
-        using (var resolver = CreateResolver(handler))
-        {
-            var exception = Assert.Throws<OperationCanceledException>(() => resolver.Resolve(Get(Url), cts.Token));
-            Assert.Equal(cts.Token, exception.CancellationToken);
-        }
-    }
-
-    [Fact]
-    public async Task StalledBodies_TimeOutOrCancel()
-    {
-        using var server = new LoopbackServer("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n0123456789");
-
-        using (var resolver = new HttpResolver(new HttpResolverOptions { RequestTimeout = TimeSpan.FromMilliseconds(200) }))
-        {
-            var resolve = Task.Run(() => resolver.Resolve(Get(server.Url), CancellationToken.None));
-            Assert.Same(resolve, await Task.WhenAny(resolve, Task.Delay(Timeout)));
-            var exception = await Assert.ThrowsAsync<TimeoutException>(() => resolve);
-            Assert.NotNull(exception.InnerException);
-        }
-
-        using (var resolver = new HttpResolver(new HttpResolverOptions { RequestTimeout = System.Threading.Timeout.InfiniteTimeSpan }))
-        using (var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200)))
-        {
-            var resolve = Task.Run(() => resolver.Resolve(Get(server.Url), cts.Token));
-            Assert.Same(resolve, await Task.WhenAny(resolve, Task.Delay(Timeout)));
-            var exception = await Assert.ThrowsAsync<OperationCanceledException>(() => resolve);
-            Assert.Equal(cts.Token, exception.CancellationToken);
-        }
-
-        Assert.Equal(2, server.Requests);
-    }
-
-    [Fact]
-    public void OwnedClient_LetsTheResolverValidateRedirects()
-    {
-        using var server = new LoopbackServer("HTTP/1.1 302 Found\r\nLocation: /next\r\nContent-Length: 0\r\n\r\n");
+        using var server = new LoopbackServer("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
         using var resolver = new HttpResolver();
 
-        var exception = Assert.Throws<HttpResolverPolicyException>(() => resolver.Resolve(Get(server.Url), CancellationToken.None));
+        var exception = Assert.Throws<HttpRequestException>(
+            () => resolver.Resolve(Get(new Uri($"http://{host}:{server.Url.Port}/manifest")), CancellationToken.None));
 
-        Assert.Equal(HttpResolverPolicyViolation.RedirectTargetNotAllowed, exception.Violation);
-        Assert.Equal(new Uri(server.Url, "/next"), exception.Url);
+        Assert.Contains("doesn't resolve to a public address", exception.Message);
+        Assert.Equal(0, server.Requests);
+    }
+
+    [Fact]
+    public void DefaultClient_ChecksTheAddressOfEveryRedirect()
+    {
+        using var target = new LoopbackServer("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nsecret");
+        using var redirector = new LoopbackServer($"HTTP/1.1 302 Found\r\nLocation: http://localhost:{target.Url.Port}/\r\nContent-Length: 0\r\n\r\n");
+        // The redirector stands in for a public server; the redirect target is only reachable through a name.
+        using var client = HttpResolver.CreateDefaultClient(endPoint => endPoint.Port == redirector.Url.Port || NetworkGuard.IsPublic(endPoint));
+        using var resolver = new HttpResolver(client);
+
+        var exception = Assert.Throws<HttpRequestException>(() => resolver.Resolve(Get(redirector.Url), CancellationToken.None));
+
+        Assert.Contains("localhost", exception.Message);
+        Assert.Equal(1, redirector.Requests);
+        Assert.Equal(0, target.Requests);
+    }
+
+    [Fact]
+    public async Task Resolve_CancelsAStalledBodyWithTheOperationToken()
+    {
+        using var server = new LoopbackServer("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n0123456789");
+        using var client = new HttpClient { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+        using var resolver = new HttpResolver(client);
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+
+        var resolve = Task.Run(() => resolver.Resolve(Get(server.Url), cts.Token));
+
+        Assert.Same(resolve, await Task.WhenAny(resolve, Task.Delay(Timeout)));
+        var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => resolve);
+        Assert.Equal(cts.Token, exception.CancellationToken);
         Assert.Equal(1, server.Requests);
     }
 
@@ -330,12 +105,12 @@ public class HttpResolverTests
     }
 
     [Fact]
-    public void Reader_FetchesRemoteManifestsWithinThePolicy()
+    public void Reader_FetchesRemoteManifestsWithinTheClientLimit()
     {
         var manifest = File.ReadAllBytes(Fixture("cloud_manifest.c2pa"));
         using var handler = new FakeHandler(_ => Respond(HttpStatusCode.OK, manifest));
 
-        using (var context = CreateContext(handler, new HttpResolverOptions { AllowedHosts = ["cai-manifests.adobe.com"] }))
+        using (var context = CreateContext(handler, maxResponseBytes: manifest.Length))
         using (var reader = new Reader(context).WithFile(Fixture("cloud.jpg")))
         {
             Assert.False(reader.IsEmbedded);
@@ -343,56 +118,28 @@ public class HttpResolverTests
             Assert.Equal("cai-manifests.adobe.com", Assert.Single(handler.Requests).Url.Host);
         }
 
-        foreach (var (options, violation) in new[]
+        using (var context = CreateContext(handler, maxResponseBytes: manifest.Length - 1))
+        using (var reader = new Reader(context))
         {
-            (new HttpResolverOptions { MaxResponseBytes = manifest.Length - 1 }, HttpResolverPolicyViolation.ResponseTooLarge),
-            (HttpResolverOptions.Offline, HttpResolverPolicyViolation.HostNotAllowed),
-        })
-        {
-            using var context = CreateContext(handler, options);
-            using var reader = new Reader(context);
-
             var exception = Assert.Throws<C2paException>(() => reader.WithFile(Fixture("cloud.jpg")));
-
-            Assert.Equal(violation, Assert.IsType<HttpResolverPolicyException>(exception.InnerException).Violation);
+            Assert.IsType<HttpRequestException>(exception.InnerException);
         }
 
         Assert.Equal(2, handler.Requests.Count);
     }
 
-    private static Context CreateContext(FakeHandler handler, HttpResolverOptions options)
+    private static Context CreateContext(FakeHandler handler, int maxResponseBytes)
     {
         using var builder = new ContextBuilder();
-        builder.SetHttpResolver(new HttpResolver(new HttpClient(handler, disposeHandler: false), options));
+        builder.SetHttpResolver(new HttpResolver(new HttpClient(handler, disposeHandler: false) { MaxResponseContentBufferSize = maxResponseBytes }));
         return builder.Build();
-    }
-
-    private static HttpResolver CreateResolver(FakeHandler handler, HttpResolverOptions? options = null)
-    {
-        return new HttpResolver(new HttpClient(handler, disposeHandler: false), options);
     }
 
     private static HttpResolverRequest Get(Uri url) => new() { Url = url, Method = "GET" };
 
-    private static byte[] CreateBody(int length) => Enumerable.Range(0, length).Select(i => (byte)i).ToArray();
-
     private static HttpResponseMessage Respond(HttpStatusCode status, byte[] body)
     {
         return new HttpResponseMessage(status) { Content = new ByteArrayContent(body) };
-    }
-
-    private static HttpResponseMessage Respond(HttpStatusCode status, Stream body, long? declaredLength)
-    {
-        var content = new StreamContent(body);
-        content.Headers.ContentLength = declaredLength;
-        return new HttpResponseMessage(status) { Content = content };
-    }
-
-    private static HttpResponseMessage Redirect(HttpStatusCode status, string location)
-    {
-        var response = new HttpResponseMessage(status);
-        response.Headers.Location = new Uri(location, UriKind.RelativeOrAbsolute);
-        return response;
     }
 
     private sealed record RecordedRequest(Uri Url, string Method, IReadOnlyDictionary<string, string> Headers, byte[] Body);
@@ -431,49 +178,6 @@ public class HttpResolverTests
         {
             return Task.FromResult(Send(request, cancellationToken));
         }
-
-        protected override void Dispose(bool disposing)
-        {
-            Disposed = true;
-            base.Dispose(disposing);
-        }
-    }
-
-    // A non-seekable body that returns a few bytes per read, so Content-Length is only known when declared.
-    private sealed class ChunkedStream(long length) : Stream
-    {
-        private readonly byte[]? content;
-        private long position;
-
-        public ChunkedStream(byte[] content)
-            : this(content.Length)
-        {
-            this.content = content;
-        }
-
-        public long BytesRead => position;
-
-        public bool Disposed { get; private set; }
-
-        public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-
-        public override int Read(byte[] buffer, int offset, int count)
-        {
-            int read = (int)Math.Min(Math.Min(count, 7), length - position);
-            for (int i = 0; i < read; i++)
-                buffer[offset + i] = content?[position + i] ?? (byte)(position + i);
-            position += read;
-            return read;
-        }
-
-        public override void Flush() { }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 
         protected override void Dispose(bool disposing)
         {
