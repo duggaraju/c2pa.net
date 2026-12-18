@@ -62,6 +62,7 @@ internal sealed class StreamAdapter : IDisposable
     {
         try
         {
+            Operation.ThrowIfCurrentCanceled();
             var count = (int)Math.Min(len, int.MaxValue);
             return GetStream(context).Read(new Span<byte>(data, count));
         }
@@ -91,6 +92,7 @@ internal sealed class StreamAdapter : IDisposable
     {
         try
         {
+            Operation.ThrowIfCurrentCanceled();
             var target = GetStream(context);
             for (nint written = 0; written < len;)
             {

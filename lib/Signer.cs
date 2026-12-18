@@ -93,6 +93,7 @@ internal sealed class Signer : IDisposable
     {
         try
         {
+            Operation.ThrowIfCurrentCanceled();
             var credentialHolder = (ICredentialHolder)GCHandle.FromIntPtr((nint)context).Target!;
             var written = credentialHolder.Sign(
                 new ReadOnlySpan<byte>(payload, checked((int)payloadLength)),
@@ -273,6 +274,7 @@ internal sealed class Signer : IDisposable
     {
         try
         {
+            Operation.ThrowIfCurrentCanceled();
             var signer = (ICallbackSigner)GCHandle.FromIntPtr((nint)context).Target!;
             var written = signer.Sign(
                 new ReadOnlySpan<byte>(data, checked((int)len)),

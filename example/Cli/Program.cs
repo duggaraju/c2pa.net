@@ -9,14 +9,17 @@ namespace Cli;
 class Program
 {
     private static readonly object ProgressLock = new();
+    private static readonly IProgress<OperationProgress> ConsoleProgress = new ConsoleProgressReporter();
 
     static async Task<int> Main(string[] args)
     {
         var rootCommand = new RootCommand("C2PA .NET CLI - Content Provenance and Authenticity tool");
 
+        // Remote manifest URLs come from the files being read, so send requests with a client that refuses
+        // internal addresses. HttpResolver uses the client as configured and doesn't dispose it.
+        using var httpClient = GuardedHttpClient.Create();
         using var contextBuilder = new ContextBuilder();
-        contextBuilder.SetHttpResolver(new HttpResolver());
-        contextBuilder.SetProgressCallback(PrintProgress);
+        contextBuilder.SetHttpResolver(new HttpResolver(httpClient));
 
         // Global option: path to a settings file (.json or .toml) applied to
         // the shared context builder before any subcommand runs.
@@ -141,7 +144,7 @@ class Program
                 result.AddError("Options --detailed/-d and --crjson/-c are mutually exclusive.");
             }
         });
-        readCommand.SetAction(result =>
+        readCommand.SetAction((result, cancellationToken) => RunCancelable(() =>
         {
             var input = result.GetRequiredValue(inputOption);
             var pretty = result.GetRequiredValue(prettyOption);
@@ -149,7 +152,7 @@ class Program
             var useCrJson = result.GetRequiredValue(crJsonOption);
             Console.WriteLine($"Reading C2PA data from: {input.FullName}");
             using var context = contextBuilder.Build();
-            using var reader = new Reader(context).WithFile(input.FullName);
+            using var reader = new Reader(context).WithFile(input.FullName, progress: ConsoleProgress, cancellationToken: cancellationToken);
             var json = useDetailed ? reader.DetailedJson : useCrJson ? reader.CrJson : reader.Json;
             FinishProgressLine();
 
@@ -170,7 +173,7 @@ class Program
 
             Console.WriteLine("Manifest Store:");
             Console.WriteLine(reader.Store.ToJson());
-        });
+        }));
 
         return readCommand;
     }
@@ -285,7 +288,7 @@ class Program
         signCommand.Add(keyOption);
         signCommand.Add(tsaUrlOption);
 
-        signCommand.SetAction(result =>
+        signCommand.SetAction((result, cancellationToken) => RunCancelable(() =>
         {
             var input = result.GetRequiredValue(inputOption);
             var output = result.GetRequiredValue(outputOption);
@@ -311,30 +314,45 @@ class Program
             contextBuilder.SetSigner(signer);
             using var context = contextBuilder.Build();
             using var builder = new Builder(context).WithDefinition(manifest);
-            builder.Sign(input.FullName, output.FullName, overwrite: force);
+            builder.Sign(input.FullName, output.FullName, overwrite: force, progress: ConsoleProgress, cancellationToken: cancellationToken);
             FinishProgressLine();
 
             Console.WriteLine($"Successfully signed file: {output.FullName}");
-        });
+        }));
 
         return signCommand;
     }
 
-    private static int PrintProgress(C2paProgressPhase phase, uint current, uint total)
+    // Ctrl+C or SIGTERM cancels the running read or sign operation.
+    private static Task<int> RunCancelable(Action action)
     {
-        lock (ProgressLock)
+        try
         {
-            var progress = total switch
-            {
-                0 => $"step {current}",
-                1 => "complete",
-                _ => $"{current}/{total} ({current * 100 / total}%)"
-            };
-
-            Console.Write($"\rProgress: {phase} - {progress}   ");
+            action();
+            return Task.FromResult(0);
         }
+        catch (OperationCanceledException)
+        {
+            FinishProgressLine();
+            Console.Error.WriteLine("Canceled.");
+            return Task.FromResult(130);
+        }
+    }
 
-        return 1;
+    // Progress<T> would post reports to the thread pool, so they could print after the operation finished.
+    private sealed class ConsoleProgressReporter : IProgress<OperationProgress>
+    {
+        public void Report(OperationProgress value)
+        {
+            var progress = value.Fraction is { } fraction
+                ? $"{value.Current}/{value.Total} ({fraction:P0})"
+                : $"step {value.Current}";
+
+            lock (ProgressLock)
+            {
+                Console.Write($"\rProgress: {value.Phase} - {progress}   ");
+            }
+        }
     }
 
     private static void FinishProgressLine()

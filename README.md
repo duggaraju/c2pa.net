@@ -20,7 +20,7 @@ The `Reader` and `Builder` classes have **strongly-typed models generated from J
 
 Reading and signing are now driven by an immutable `Context`, produced from a
 `ContextBuilder`. The context owns shared configuration (settings, signer, HTTP
-resolver, progress callback, etc.) and is then handed to a `Reader` or
+resolver, etc.) and is then handed to a `Reader` or
 `Builder`. This keeps per-operation classes thin and lets you reuse one
 configured context across many reads/signs.
 
@@ -34,7 +34,7 @@ var assetPath = "./my-image.jpg";
 // Build a context. Settings/HTTP resolver are optional; defaults are fine for
 // most reads.
 using var contextBuilder = new ContextBuilder();
-// contextBuilder.SetHttpResolver(new HttpResolver()); // optional, for remote manifests
+// contextBuilder.SetHttpResolver(new HttpResolver()); // optional; see "Network access"
 using var context = contextBuilder.Build();
 
 // Attach the context to a Reader and feed it the asset.
@@ -75,14 +75,14 @@ wrapper as usual (including with `using`), and create a new one to retry.
 - `Dispose` is idempotent on `Context`, `ContextBuilder`, `Reader`, `Builder`
   and `C2paSettings`. Using a disposed or consumed wrapper throws
   `ObjectDisposedException`.
-- Readers and builders keep the context's callbacks (signer, progress, HTTP
-  resolver) alive, so you can dispose the context, its readers and its
-  builders in any order. The callbacks are released once all of them are
+- Readers and builders keep the context's callbacks (signer, HTTP resolver,
+  progress dispatch) alive, so you can dispose the context, its readers and
+  its builders in any order. The callbacks are released once all of them are
   disposed.
-- Exceptions thrown by your streams, signers, progress callback or HTTP
+- Exceptions thrown by your streams, signers, progress reporters or HTTP
   resolver never cross into native code. When such an exception makes the
   operation fail, the resulting `C2paException` carries it as
-  `InnerException`. A progress callback that throws cancels the operation.
+  `InnerException`. A progress reporter that throws stops the operation.
 - A stream, signer or progress exception always fails the operation, even
   when the native SDK recovers from it. Without this, a failed read while
   hashing would be reported as a data-hash mismatch. A reader, or a builder
@@ -91,6 +91,116 @@ wrapper as usual (including with `using`), and create a new one to retry.
 - HTTP resolver failures are best-effort because some fetches, such as OCSP,
   are optional. They fail the operation only when the SDK cannot continue
   without the fetched data.
+
+#### Progress and cancellation
+
+Reader and builder operations that read, verify, hash, sign or archive take
+an optional `IProgress<OperationProgress>` and `CancellationToken`. These are
+`Reader.WithFile`, `WithStream`, `WithFragment` and `WithStreamAndManifest`,
+and `Builder.Sign`, `SignEmbeddable`, `UpdateHashFromStream`,
+`AddIngredient`, `AddIngredientFromArchive`, `WithArchive`, `ToArchive` and
+`WriteIngredientToArchive`:
+
+```csharp
+using ContentAuthenticity;
+using ContentAuthenticity.Bindings; // C2paProgressPhase
+
+using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+var progress = new Progress<OperationProgress>(p =>
+    Console.WriteLine(p.IsIndeterminate
+        ? $"{p.Phase}..."
+        : $"{p.Phase}: {p.Current}/{p.Total} ({p.Fraction:P0})"));
+
+using var context = new Context();
+using var reader = new Reader(context).WithFile("./my-image.jpg", progress: progress, cancellationToken: cts.Token);
+```
+
+- `Report` is called synchronously on the thread running the operation.
+  `Progress<T>` then posts its handler to the captured
+  `SynchronizationContext` or the thread pool; implement
+  `IProgress<OperationProgress>` directly to handle reports in order, or to
+  stop the operation by throwing. `Current` counts steps within `Phase` up to
+  `Total`. A `Total` of 0 means the step count is unknown (`IsIndeterminate`,
+  `Fraction` is null), and 1 means a single step.
+- A canceled token throws `OperationCanceledException` carrying that token.
+  It is checked before the operation starts, at every progress report and
+  before stream reads and writes and signer and HTTP resolver callbacks.
+  Canceling one operation doesn't affect other operations on the same
+  context, and the context stays usable.
+- `Context.Cancel()` is context-wide and permanent: it stops those
+  operations while they run on the context, and later ones throw
+  `OperationCanceledException` before starting. Members that don't take a
+  token, such as `WithDefinition` or `Reader.Json`, keep working.
+  `IsCancellationRequested` reports whether it was called. Create a new
+  context to continue.
+- When cancellation interrupts a call that consumes native state, the wrapper
+  is released like any other failure: a reader that was loading an asset, or a
+  builder that was adding an ingredient, loading an archive or updating a
+  hash, throws `ObjectDisposedException` afterwards. A canceled `Sign`,
+  `SignEmbeddable`, `ToArchive` or `WriteIngredientToArchive` leaves the
+  builder usable. A token canceled before the call starts throws without
+  consuming anything.
+- `IAsyncSigner.SignAsync` and `IHttpResolver.Resolve` receive the
+  operation's token. The native SDK signs synchronously, so `IAsyncSigner` is a
+  blocking bridge: `SignAsync` runs on the thread pool while the signing
+  thread waits for it.
+- Cancellation is polled, so no token registrations are created or need to be
+  disposed.
+
+Migrating from earlier versions:
+
+| Before | Now |
+| --- | --- |
+| `ContextBuilder.SetProgressCallback(Func<C2paProgressPhase, uint, uint, int>)` | Pass `progress` and `cancellationToken` to each operation. |
+| `IAsyncSigner.SignAsync(ReadOnlyMemory<byte>)` | `SignAsync(ReadOnlyMemory<byte>, CancellationToken)` |
+| `IHttpResolver.Resolve(HttpResolverRequest)` | `Resolve(HttpResolverRequest, CancellationToken)` |
+
+#### Network access
+
+Remote manifests, OCSP responses and timestamps are fetched over HTTP. Settings
+such as `verify.remote_manifest_fetch` (default true), `verify.ocsp_fetch`
+(default false) and the signer's timestamp URL decide which requests are made,
+whichever client sends them. `verify.max_manifest_response_size` (default
+10 MiB) caps the remote manifests that are accepted. To read without network
+access, set `{"verify":{"remote_manifest_fetch":false}}`.
+
+- **Without a resolver** the native HTTP client sends the requests. It follows
+  `core.allowed_network_hosts`, `core.allow_redirects` and
+  `core.http_request_timeout_in_ms`, refuses requests to link-local and
+  cloud-metadata addresses, and refuses redirects to loopback, private and
+  other internal addresses.
+- **With `ContextBuilder.SetHttpResolver`** the resolver sends every request
+  instead, and none of those native settings or checks apply: the resolver
+  decides which hosts, redirects, timeouts and response sizes it accepts.
+  Resolver failures are best-effort, so a read or sign fails only when it
+  can't continue without the response. It then throws a `C2paException` whose
+  `InnerException` is the resolver's exception, or `OperationCanceledException`
+  when the operation is canceled.
+- **`new HttpResolver(httpClient)`** sends requests with `httpClient` exactly as
+  it is configured, and never disposes it. Put your checks on the client: host
+  and address checks in `SocketsHttpHandler.ConnectCallback`, which also runs
+  for every redirect, and limits in `Timeout`, `MaxResponseContentBufferSize`
+  and `MaxAutomaticRedirections`. The handler must support synchronous sends,
+  as `SocketsHttpHandler` does for HTTP/1.1.
+- **`new HttpResolver()`** uses a default `HttpClient`, which follows up to 50
+  redirects to any address, buffers responses up to 2 GB, waits up to 100
+  seconds and uses the system proxy. Use it only for URLs you trust.
+
+When the URLs come from untrusted assets, start from the CLI sample's
+[`GuardedHttpClient`](example/Cli/GuardedHttpClient.cs). It connects only to
+public addresses, checking the addresses each host resolves to on the first
+request and on every redirect, so loopback, private, link-local and
+cloud-metadata endpoints can't be reached, even through a host name that
+resolves to them. It applies the native client's limits of 10 seconds, 10 MiB
+and 10 redirects, and doesn't use a proxy. Adapt it to add a host allow-list or
+to reach a local timestamp server.
+
+```csharp
+using var httpClient = GuardedHttpClient.Create();
+using var contextBuilder = new ContextBuilder();
+contextBuilder.SetHttpResolver(new HttpResolver(httpClient));
+using var context = contextBuilder.Build();
+```
 
 ### Create a typed manifest definition and sign an asset
 
@@ -143,8 +253,9 @@ builder.Sign(input, output);
 
 `Sign(string input, string output, ...)` only reads `input`. It writes the
 signed asset to a temporary file next to `output` and renames it into place
-only after signing succeeds. So a failure leaves an existing `output`
-unchanged, doesn't create a missing one, and removes the temporary file.
+only after signing succeeds. So a failure or cancellation leaves an existing
+`output` unchanged, doesn't create a missing one, and removes the temporary
+file.
 
 - An existing `output` is replaced only if you pass `overwrite: true`.
   Otherwise `Sign` throws `IOException`. That includes a file created at
@@ -161,7 +272,7 @@ unchanged, doesn't create a missing one, and removes the temporary file.
   then the input is never partially overwritten, because the output is
   renamed into place: an undetected alias replaces the input with the
   complete signed file.
-- `ToArchive(string path, bool overwrite = false)` follows the same rules.
+- `ToArchive(string path, bool overwrite = false, ...)` follows the same rules.
 - The stream overloads write directly to the streams you pass and don't
   dispose them. If signing fails, the destination stream may hold partial
   output, so it's up to you whether to keep it.
