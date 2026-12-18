@@ -170,6 +170,52 @@ unchanged, doesn't create a missing one, and removes the temporary file.
 > overwrote existing files, and `ToArchive` didn't truncate a longer file.
 > Pass `overwrite: true` to keep replacing existing files.
 
+### Verify an asset
+
+`Reader.Verify` reports integrity and trust separately, based on the
+validation results reported by the SDK for the context you pass in. An asset
+without a manifest returns `VerificationStatus.Unsigned` instead of throwing.
+Unparseable or unsupported assets and failed or empty remote-manifest fetches
+throw `C2paException`, and the path overload throws the usual `System.IO`
+exceptions (such as `FileNotFoundException`) when the file can't be opened, so
+these are never mistaken for unsigned content.
+
+```csharp
+using ContentAuthenticity;
+
+// Trust is only established against the anchors you configure.
+using var contextBuilder = new ContextBuilder();
+contextBuilder.SetSettings(File.ReadAllText("./trust-settings.json"));
+using var context = contextBuilder.Build();
+
+var result = Reader.Verify(context, "./my-image.signed.jpg");
+
+Console.WriteLine($"Status: {result.Status}");       // Unsigned, NotVerified, Invalid, Valid or Trusted
+Console.WriteLine($"Integrity: {result.Integrity}"); // NotChecked, Valid or Invalid
+Console.WriteLine($"Trust: {result.Trust}");         // NotChecked, Trusted or Untrusted
+
+foreach (var failure in result.Failures)
+    Console.WriteLine($"{failure.Code}: {failure.Explanation}");
+
+if (result.Status == VerificationStatus.Trusted)
+    Console.WriteLine($"Signed by a trusted signer: {result.ActiveManifest?.SignatureInfo?.Issuer}");
+```
+
+- `Trust` is `NotChecked` when the SDK reported no trust outcome, for example
+  when `verify.verify_trust` is `false`. It is never inferred from the
+  presence of a manifest or the absence of failures.
+- `Integrity` is `NotChecked` when the claim produced no validation codes, for
+  example when `verify.verify_after_reading` is `false`. In that case, the
+  SDK's own `validation_state` is `Invalid` even though nothing was checked.
+  CAWG identity codes, which the SDK reports even then, don't count.
+- `Valid` means the manifest and the asset are unchanged since signing, but the
+  SDK didn't report the manifest as fully trusted. The signer may be untrusted
+  or unchecked, or there may be a tolerated failure such as a CAWG identity or
+  ingredient failure. Check `Trust` for the signer itself.
+- Verification tells you who signed the provenance and whether the asset
+  changed afterwards. It does not tell you whether the content, or the claims
+  the signer made about it, are factually accurate.
+
 ### Advanced: Staple OCSP responses
 
 Set `ISigner.OcspResponses` to embed pre-fetched, DER-encoded OCSP responses
