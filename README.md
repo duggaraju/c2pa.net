@@ -43,7 +43,8 @@ using var reader = new Reader(context).WithFile(assetPath);
 // Raw JSON (if you need it)
 string json = reader.Json;
 
-// Strongly-typed view of the manifest store
+// Strongly-typed view of the manifest store. Each access to Store parses the
+// JSON again into a new, independent snapshot, so keep it in a variable.
 ManifestStore store = reader.Store;
 
 Console.WriteLine($"Embedded: {reader.IsEmbedded}");
@@ -330,6 +331,36 @@ native library is cross-compiled against musl 1.2.5 and exercised on Alpine 3.22
 TODO: Add `linux-musl-arm64` with a matching cross-toolchain and a native ARM64
 Alpine package-consumer test. GNU/Linux ARM64 support does not imply musl ARM64 support.
 
+### Trimming and NativeAOT
+
+The library is trim- and AOT-compatible (`IsAotCompatible`). Its models use
+source-generated `System.Text.Json` metadata, so trimmed and NativeAOT
+applications need no reflection-based serialization. CI publishes and runs a
+package consumer with each mode on `linux-x64`:
+
+```bash
+dotnet publish -c Release -r linux-x64 -p:PublishTrimmed=true
+dotnet publish -c Release -r linux-x64 -p:PublishAot=true
+```
+
+The consumer reads settings, signs with a managed callback signer, reads the
+asset back and round-trips standard and custom assertions, with every trim and
+AOT warning treated as an error. NativeAOT on Linux also needs `clang` and
+`zlib1g-dev`.
+
+With reflection disabled, which is the default for trimmed and NativeAOT
+applications:
+
+- `FromJson<T>` and `ToJson<T>` support the library's model and assertion types
+  and JSON value types such as `JsonElement`, `JsonNode` and primitives. Other
+  types throw `NotSupportedException`; serialize them with your own
+  `JsonSerializerContext`.
+- `CustomAssertion` data and `object`-typed extension data must be `JsonElement`,
+  `JsonNode`, common primitives (such as `string`, `bool`, `int`, `long`,
+  `double`, `DateTimeOffset` and `byte[]`), or `object[]`, `List<object>` and
+  `Dictionary<string, object>` holding those. Pass a `JsonElement` instead of an
+  application-defined type.
+
 ## Development
 
 ### 1. Clone the Repository
@@ -414,7 +445,11 @@ When you move to a newer C2PA spec or c2pa-rs release, use this workflow to refr
 dotnet build
 ```
 
-4. Regenerate all committed C# models. The project uses quicktype 26.0.0 by default:
+4. Regenerate all committed C# models. The project uses quicktype 26.0.0 by default.
+   `schemas/postprocess-models.mjs` then rewrites quicktype's reflection-based
+   calls so the models work in trimmed and NativeAOT applications. It fails if
+   new quicktype output contains a pattern it does not handle. Register new root
+   model types in `lib/C2paJsonContext.cs`:
 
 ```bash
 dotnet build lib/ContentAuthenticity.csproj -t:GenerateModels
@@ -477,7 +512,37 @@ dotnet test
 dotnet test --verbosity normal
 ```
 
-### 5. Run Example
+Unit-test runs never launch benchmarks.
+
+### 5. Run Benchmarks
+
+Benchmarks live in the standalone `benchmarks/` BenchmarkDotNet project and
+must run in Release:
+
+```bash
+# Run every benchmark
+dotnet run --configuration Release --project benchmarks/ContentAuthenticity.Benchmarks.csproj -- --filter '*'
+
+# Run one category: Reader, ManifestStore, Builder or ExpectedFailure
+dotnet run --configuration Release --project benchmarks/ContentAuthenticity.Benchmarks.csproj -- --anyCategories Reader
+
+# List benchmarks without running them
+dotnet run --configuration Release --project benchmarks/ContentAuthenticity.Benchmarks.csproj -- --list flat
+```
+
+Reader, ManifestStore and Builder benchmarks use known-good fixtures, validate
+them during setup and fail on any native error. Reader and ManifestStore
+benchmarks run against a small manifest (`C.jpg`) and a large six-manifest
+store (`exp-test1.png`); ManifestStore separates native JSON retrieval from
+managed (de)serialization. `ExpectedFailure` benchmarks time
+intentional error paths and fail if the expected error does not occur. Reports,
+including time and allocations, are written to `artifacts/benchmarks/` by
+default; pass `--artifacts <dir>` to change it. The command exits non-zero when
+any benchmark fails to build, validate or run, or when the filter matches no
+benchmarks. CI runs a short job on native Linux x64 and Windows x64 runners and
+uploads the reports as artifacts.
+
+### 6. Run Example
 
 ```bash
 # Navigate to the example CLI project
@@ -486,13 +551,22 @@ cd example/Cli
 # Run the example
 dotnet run
 ```
-### 6. Package
+### 7. Package
 
 Create a nuget package for publishing.
 
 ```bash
 cd lib
 dotnet pack
+```
+
+To check a local package from trimmed and NativeAOT consumers on Linux x64:
+
+```bash
+dotnet build --configuration Release
+dotnet pack lib/ContentAuthenticity.csproj --configuration Release --no-build \
+  --output artifacts/packages -p:PackageVersion=0.0.0-local
+sh .github/scripts/test-aot-package.sh 0.0.0-local
 ```
 
 #### Cross-compiling musl x64 on Ubuntu
@@ -549,6 +623,7 @@ published output before uploading it.
 
 - `lib/` - Main .NET library (`ContentAuthenticity`), with internal P/Invoke bindings generated from `c2pa.h`
 - `tests/` - Unit and integration tests
+- `benchmarks/` - BenchmarkDotNet performance benchmarks
 - `example/` - Example CLI application demonstrating usage
 - `c2pa-rs/` - Git submodule containing the Rust c2pa library
 
