@@ -42,6 +42,7 @@ This is a .NET wrapper over the [c2pa-rs](https://github.com/contentauth/c2pa-rs
 Key design patterns:
 - `ContextBuilder` → immutable `Context` → passed to `Reader` or `Builder` (shared config, signer, HTTP resolver)
 - Schema model generation is an explicit maintenance step; normal .NET builds compile the committed files without requiring Node.js
+- The library is `IsAotCompatible`: `JsonExtensions` resolves metadata from the source-generated contexts in `lib/C2paJsonContext.cs`, falling back to reflection only when it is enabled. Register every new serialized root or assertion type there; `tests/AotSmoke` (run by `.github/scripts/test-aot-package.sh`) fails on any trim/AOT warning
 - Native memory is managed via `IDisposable` wrappers around raw `C2pa*` pointers
 - `C2pa.CheckError()` reads the last native error string and throws `C2paException`
 - `NativeLibraryResolver` uses a `[ModuleInitializer]` to resolve the correct platform-specific native binary at runtime
