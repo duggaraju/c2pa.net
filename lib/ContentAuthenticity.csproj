@@ -11,7 +11,7 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/duggaraju/c2pa.net</RepositoryUrl>
     <BindingsFolder>Bindings</BindingsFolder>
-    <QuicktypeVersion Condition="'$(QuicktypeVersion)' == ''">26.0.0</QuicktypeVersion>
+    <QuicktypeVersion Condition="'$(QuicktypeVersion)' == ''">26.1.0</QuicktypeVersion>
     <BuildArm64 Condition="'$(BuildArm64)' == ''">false</BuildArm64>
     <!-- Default to the architecture of the running build so nested builds (e.g. BenchmarkDotNet) match the process; set explicitly to cross-compile. -->
     <HostArchitectureName Condition="'$(HostArchitectureName)' == ''">$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())</HostArchitectureName>

@@ -39,13 +39,13 @@ namespace ContentAuthenticity.Schema.Settings
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("builder")]
-        public Builder? Builder { get; set; }
+        public BuilderSettings? Builder { get; set; }
 
         /// <summary>
         /// Settings for configuring the CAWG x509 signer, used by [`crate::Context::signer`].
         /// </summary>
         [JsonPropertyName("cawg_x509_signer")]
-        public CawgX509SignerClass? CawgX509Signer { get; set; }
+        public SignerSettings? CawgX509Signer { get; set; }
 
         /// <summary>
         /// Settings for configuring core features.
@@ -58,7 +58,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// Settings for configuring the base C2PA signer, accessible via [`crate::Context::signer`].
         /// </summary>
         [JsonPropertyName("signer")]
-        public CawgX509SignerClass? Signer { get; set; }
+        public SignerSettings? Signer { get; set; }
 
         /// <summary>
         /// List of soft binding algorithms to validate against. If not specified, soft binding
@@ -87,6 +87,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("version")]
+        [JsonConverter(typeof(CunningMinMaxValueCheckConverter))]
         public long? Version { get; set; }
     }
 
@@ -97,7 +98,7 @@ namespace ContentAuthenticity.Schema.Settings
     ///
     /// Settings for the [Builder][crate::Builder].
     /// </summary>
-    public partial class Builder
+    public partial class BuilderSettings
     {
         /// <summary>
         /// Settings for configuring fields in an [Actions][crate::assertions::Actions] assertion.
@@ -105,7 +106,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// For more information on the reasoning behind this field see [ActionsSettings].
         /// </summary>
         [JsonPropertyName("actions")]
-        public Actions Actions { get; set; }
+        public ActionsSettings Actions { get; set; }
 
         /// <summary>
         /// Settings for configuring auto-generation of the [`TimeStamp`] assertion.
@@ -113,7 +114,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// [`TimeStamp`]: crate::assertions::TimeStamp
         /// </summary>
         [JsonPropertyName("auto_timestamp_assertion")]
-        public AutoTimestampAssertion AutoTimestampAssertion { get; set; }
+        public TimeStampSettings AutoTimestampAssertion { get; set; }
 
         /// <summary>
         /// Whether `/free` and `/skip` boxes are excluded from the BMFF/MP4 hard-binding hash.
@@ -143,7 +144,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// [`CertificateStatus`]: crate::assertions::CertificateStatus
         /// </summary>
         [JsonPropertyName("certificate_status_fetch")]
-        public CertificateStatusFetchEnum? CertificateStatusFetch { get; set; }
+        public OcspFetchScope? CertificateStatusFetch { get; set; }
 
         /// <summary>
         /// Whether to only use [`CertificateStatus`] assertions to check certificate revocation
@@ -167,7 +168,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// least one generator, that path does not use this value.
         /// </summary>
         [JsonPropertyName("claim_generator_info")]
-        public ClaimGeneratorInfoClass? ClaimGeneratorInfo { get; set; }
+        public ClaimGeneratorInfoSettings? ClaimGeneratorInfo { get; set; }
 
         /// <summary>
         /// Assertions with a base label included in this list will be automatically marked as a
@@ -217,7 +218,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// [`Builder`]: crate::Builder
         /// </summary>
         [JsonPropertyName("intent")]
-        public Intent? Intent { get; set; }
+        public IntentUnion? Intent { get; set; }
 
         /// <summary>
         /// When `true`, use [`BoxHash`] instead of [`crate::assertions::DataHash`] for formats
@@ -243,7 +244,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// Various settings for configuring automatic thumbnail generation.
         /// </summary>
         [JsonPropertyName("thumbnail")]
-        public Thumbnail Thumbnail { get; set; }
+        public ThumbnailSettings Thumbnail { get; set; }
 
         /// <summary>
         /// The name of the vendor creating the content credential.
@@ -263,7 +264,7 @@ namespace ContentAuthenticity.Schema.Settings
     /// assertion
     /// is because of its mandations and reusable fields.
     /// </summary>
-    public partial class Actions
+    public partial class ActionsSettings
     {
         /// <summary>
         /// Whether or not to set the
@@ -301,7 +302,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// Specification](https://spec.c2pa.org/specifications/specifications/2.3/specs/C2PA_Specification.html#_mandatory_presence_of_at_least_one_actions_assertion).
         /// </summary>
         [JsonPropertyName("auto_created_action")]
-        public AutoCreatedAction AutoCreatedAction { get; set; }
+        public AutoActionSettings AutoCreatedAction { get; set; }
 
         /// <summary>
         /// Whether to automatically generate a c2pa.opened [Action] assertion or error that it
@@ -313,7 +314,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// Specification](https://spec.c2pa.org/specifications/specifications/2.3/specs/C2PA_Specification.html#_mandatory_presence_of_at_least_one_actions_assertion).
         /// </summary>
         [JsonPropertyName("auto_opened_action")]
-        public AutoCreatedAction AutoOpenedAction { get; set; }
+        public AutoActionSettings AutoOpenedAction { get; set; }
 
         /// <summary>
         /// Whether to automatically generate a c2pa.placed [Action] assertion or error that it
@@ -325,14 +326,14 @@ namespace ContentAuthenticity.Schema.Settings
         /// Specification](https://spec.c2pa.org/specifications/specifications/2.3/specs/C2PA_Specification.html#_relationship)
         /// </summary>
         [JsonPropertyName("auto_placed_action")]
-        public AutoCreatedAction AutoPlacedAction { get; set; }
+        public AutoActionSettings AutoPlacedAction { get; set; }
 
         /// <summary>
         /// Templates to be added to the [Actions::templates][crate::assertions::Actions::templates]
         /// field.
         /// </summary>
         [JsonPropertyName("templates")]
-        public TemplateElement[]? Templates { get; set; }
+        public ActionTemplateSettings[]? Templates { get; set; }
     }
 
     /// <summary>
@@ -362,7 +363,7 @@ namespace ContentAuthenticity.Schema.Settings
     /// [Relationship - C2PA Technical
     /// Specification](https://spec.c2pa.org/specifications/specifications/2.3/specs/C2PA_Specification.html#_relationship)
     /// </summary>
-    public partial class AutoCreatedAction
+    public partial class AutoActionSettings
     {
         /// <summary>
         /// Whether to enable this auto action or not.
@@ -380,7 +381,7 @@ namespace ContentAuthenticity.Schema.Settings
     /// <summary>
     /// Settings for an action template.
     /// </summary>
-    public partial class TemplateElement
+    public partial class ActionTemplateSettings
     {
         /// <summary>
         /// The label associated with this action. See
@@ -399,18 +400,19 @@ namespace ContentAuthenticity.Schema.Settings
         /// Reference to an icon.
         /// </summary>
         [JsonPropertyName("icon")]
-        public IconClass? Icon { get; set; }
+        public ResourceRef? Icon { get; set; }
 
         /// <summary>
         /// The software agent that performed the action.
         /// </summary>
         [JsonPropertyName("software_agent")]
-        public ClaimGeneratorInfoClass? SoftwareAgent { get; set; }
+        public ClaimGeneratorInfoSettings? SoftwareAgent { get; set; }
 
         /// <summary>
         /// 0-based index into the softwareAgents array
         /// </summary>
         [JsonPropertyName("software_agent_index")]
+        [JsonConverter(typeof(PurpleMinMaxValueCheckConverter))]
         public long? SoftwareAgentIndex { get; set; }
 
         /// <summary>
@@ -432,7 +434,7 @@ namespace ContentAuthenticity.Schema.Settings
     /// The underlying data can be read as a stream via
     /// [`Reader::resource_to_stream`][crate::Reader::resource_to_stream].
     /// </summary>
-    public partial class IconClass
+    public partial class ResourceRef
     {
         /// <summary>
         /// The algorithm used to hash the resource (if applicable).
@@ -444,7 +446,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// More detailed data types as defined in the C2PA spec.
         /// </summary>
         [JsonPropertyName("data_types")]
-        public DataTypeElement[]? DataTypes { get; set; }
+        public AssetType[]? DataTypes { get; set; }
 
         /// <summary>
         /// The mime type of the referenced resource.
@@ -469,7 +471,7 @@ namespace ContentAuthenticity.Schema.Settings
         public string Identifier { get; set; }
     }
 
-    public partial class DataTypeElement
+    public partial class AssetType
     {
         [JsonPropertyName("type")]
         public string Type { get; set; }
@@ -481,13 +483,13 @@ namespace ContentAuthenticity.Schema.Settings
     /// <summary>
     /// Settings for the claim generator info.
     /// </summary>
-    public partial class ClaimGeneratorInfoClass
+    public partial class ClaimGeneratorInfoSettings
     {
         /// <summary>
         /// Reference to an icon.
         /// </summary>
         [JsonPropertyName("icon")]
-        public IconClass? Icon { get; set; }
+        public ResourceRef? Icon { get; set; }
 
         /// <summary>
         /// A human readable string naming the claim_generator.
@@ -520,7 +522,7 @@ namespace ContentAuthenticity.Schema.Settings
     ///
     /// [`TimeStamp`]: crate::assertions::TimeStamp
     /// </summary>
-    public partial class AutoTimestampAssertion
+    public partial class TimeStampSettings
     {
         /// <summary>
         /// Whether to auto-generate a [`TimeStamp`] assertion for the
@@ -548,7 +550,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// The default value is [`TimeStampFetchScope::All`].
         /// </summary>
         [JsonPropertyName("fetch_scope")]
-        public FetchScope FetchScope { get; set; }
+        public TimeStampFetchScope FetchScope { get; set; }
 
         /// <summary>
         /// Whether to skip fetching timestamps for manifests that already have one.
@@ -582,7 +584,7 @@ namespace ContentAuthenticity.Schema.Settings
     ///
     /// Settings for controlling automatic thumbnail generation.
     /// </summary>
-    public partial class Thumbnail
+    public partial class ThumbnailSettings
     {
         /// <summary>
         /// Whether or not to automatically generate thumbnails.
@@ -606,7 +608,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// The default value is None.
         /// </summary>
         [JsonPropertyName("format")]
-        public FormatEnum? Format { get; set; }
+        public ThumbnailFormat? Format { get; set; }
 
         /// <summary>
         /// Whether to ignore thumbnail generation errors.
@@ -627,6 +629,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// The default value is 1024.
         /// </summary>
         [JsonPropertyName("long_edge")]
+        [JsonConverter(typeof(PurpleMinMaxValueCheckConverter))]
         public long LongEdge { get; set; }
 
         /// <summary>
@@ -653,7 +656,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// The default value is [`ThumbnailQuality::Medium`].
         /// </summary>
         [JsonPropertyName("quality")]
-        public Quality Quality { get; set; }
+        public ThumbnailQuality Quality { get; set; }
     }
 
     /// <summary>
@@ -661,7 +664,7 @@ namespace ContentAuthenticity.Schema.Settings
     ///
     /// A signer configured remotely.
     /// </summary>
-    public partial class CawgX509SignerClass
+    public partial class SignerSettings
     {
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("local")]
@@ -678,7 +681,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// Algorithm to use for signing.
         /// </summary>
         [JsonPropertyName("alg")]
-        public Alg Alg { get; set; }
+        public SigningAlgSchema Alg { get; set; }
 
         /// <summary>
         /// Private key used for signing (PEM format).
@@ -717,7 +720,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// Algorithm to use for signing.
         /// </summary>
         [JsonPropertyName("alg")]
-        public Alg Alg { get; set; }
+        public SigningAlgSchema Alg { get; set; }
 
         /// <summary>
         /// Referenced assertions for CAWG identity signing (optional).
@@ -881,6 +884,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("backing_store_memory_threshold_in_mb")]
+        [JsonConverter(typeof(FluffyMinMaxValueCheckConverter))]
         public long? BackingStoreMemoryThresholdInMb { get; set; }
 
         /// <summary>
@@ -908,6 +912,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("http_request_timeout_in_ms")]
+        [JsonConverter(typeof(TentacledMinMaxValueCheckConverter))]
         public long? HttpRequestTimeoutInMs { get; set; }
 
         /// <summary>
@@ -918,6 +923,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("max_decompressed_manifest_size_in_mb")]
+        [JsonConverter(typeof(StickyMinMaxValueCheckConverter))]
         public long? MaxDecompressedManifestSizeInMb { get; set; }
 
         /// <summary>
@@ -933,6 +939,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// [`BmffHash`]: crate::assertions::BmffHash
         /// </summary>
         [JsonPropertyName("merkle_tree_chunk_size_in_kb")]
+        [JsonConverter(typeof(PurpleMinMaxValueCheckConverter))]
         public long? MerkleTreeChunkSizeInKb { get; set; }
 
         /// <summary>
@@ -953,6 +960,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("merkle_tree_max_proofs")]
+        [JsonConverter(typeof(IndigoMinMaxValueCheckConverter))]
         public long? MerkleTreeMaxProofs { get; set; }
 
         /// <summary>
@@ -982,6 +990,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("time_stamp_request_attempts")]
+        [JsonConverter(typeof(IndecentMinMaxValueCheckConverter))]
         public long? TimeStampRequestAttempts { get; set; }
 
         /// <summary>
@@ -993,6 +1002,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("time_stamp_request_timeout_in_ms")]
+        [JsonConverter(typeof(TentacledMinMaxValueCheckConverter))]
         public long? TimeStampRequestTimeoutInMs { get; set; }
 
         /// <summary>
@@ -1003,6 +1013,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("time_stamp_retry_delay_in_ms")]
+        [JsonConverter(typeof(HilariousMinMaxValueCheckConverter))]
         public long? TimeStampRetryDelayInMs { get; set; }
     }
 
@@ -1027,7 +1038,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// This option contains the set of trust anchors used to validate certificates.
         /// </summary>
         [JsonPropertyName("anchors")]
-        public AnchorElement[]? Anchors { get; set; }
+        public TrustAnchor[]? Anchors { get; set; }
 
         /// <summary>
         /// List of allowed extended key usage (EKU) object identifiers (OID) that
@@ -1058,7 +1069,7 @@ namespace ContentAuthenticity.Schema.Settings
         public bool? UseDefaultEkus { get; set; }
     }
 
-    public partial class AnchorElement
+    public partial class TrustAnchor
     {
         /// <summary>
         /// List of explicitly allowed CAWG identity or Singing certificates as a PEM bundle.
@@ -1142,7 +1153,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("trust_kind")]
-        public TrustKind? TrustKind { get; set; }
+        public TrustListKind? TrustKind { get; set; }
 
         /// <summary>
         /// URI identifier for the trust list.  If not is present a unique identifier will be
@@ -1190,6 +1201,7 @@ namespace ContentAuthenticity.Schema.Settings
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("max_manifest_response_size")]
+        [JsonConverter(typeof(AmbitiousMinMaxValueCheckConverter))]
         public long? MaxManifestResponseSize { get; set; }
 
         /// <summary>
@@ -1376,14 +1388,14 @@ namespace ContentAuthenticity.Schema.Settings
     ///
     /// Fetch timestamps for all manifests in the manifest store.
     /// </summary>
-    public enum FetchScope { All, Parent };
+    public enum TimeStampFetchScope { Parent, All };
 
     /// <summary>
     /// Fetch OCSP for all manifests.
     ///
     /// Fetch OCSP for the active manifest only.
     /// </summary>
-    public enum CertificateStatusFetchEnum { Active, All };
+    public enum OcspFetchScope { All, Active };
 
     /// <summary>
     /// This is an edit of a pre-existing parent asset.
@@ -1411,7 +1423,7 @@ namespace ContentAuthenticity.Schema.Settings
     ///
     /// An image in TIFF format.
     /// </summary>
-    public enum FormatEnum { Gif, Jpeg, Png, Tiff, Webp };
+    public enum ThumbnailFormat { Png, Jpeg, Gif, Webp, Tiff };
 
     /// <summary>
     /// The output quality of the thumbnail.
@@ -1429,7 +1441,7 @@ namespace ContentAuthenticity.Schema.Settings
     ///
     /// High quality.
     /// </summary>
-    public enum Quality { High, Low, Medium };
+    public enum ThumbnailQuality { Low, Medium, High };
 
     /// <summary>
     /// Algorithm to use for signing.
@@ -1441,12 +1453,12 @@ namespace ContentAuthenticity.Schema.Settings
     /// `SigningAlg` in their JSON schema reference this mirror (whose variants match
     /// `SigningAlg`'s serialized form) via `#[schemars(with = "...")]`.
     /// </summary>
-    public enum Alg { Ed25519, Es256, Es384, Es512, Ps256, Ps384, Ps512 };
+    public enum SigningAlgSchema { Es256, Es384, Es512, Ps256, Ps384, Ps512, Ed25519 };
 
     /// <summary>
     /// Kind of trust list.  This is used to determine the trust purpose, default is Signer.
     /// </summary>
-    public enum TrustKind { Cawg, Manifest, Tsa };
+    public enum TrustListKind { Manifest, Tsa, Cawg };
 
     /// <summary>
     /// The default [`BuilderIntent`] for the [`Builder`].
@@ -1456,40 +1468,40 @@ namespace ContentAuthenticity.Schema.Settings
     /// [`BuilderIntent`]: crate::BuilderIntent
     /// [`Builder`]: crate::Builder
     /// </summary>
-    public partial struct Intent
+    public partial struct IntentUnion
     {
         public IntentEnum? Enum;
         public IntentClass? IntentClass;
 
-        public static implicit operator Intent(IntentEnum Enum) => new Intent { Enum = Enum };
-        public static implicit operator Intent(IntentClass IntentClass) => new Intent { IntentClass = IntentClass };
+        public static implicit operator IntentUnion(IntentEnum Enum) => new IntentUnion { Enum = Enum };
+        public static implicit operator IntentUnion(IntentClass IntentClass) => new IntentUnion { IntentClass = IntentClass };
         public bool IsNull => IntentClass == null && Enum == null;
     }
 
     public partial class Settings
     {
-        public static Settings FromJson(string json) => JsonSerializer.Deserialize<Settings>(json, ContentAuthenticity.Schema.Settings.Converter.Settings);
+        public static Settings FromJson(string json) => global::System.Text.Json.JsonSerializer.Deserialize<Settings>(json, ContentAuthenticity.Schema.Settings.Converter.Settings);
     }
 
-    public static class Serialize
+    public static partial class Serialize
     {
         public static string ToJson(this Settings self) => JsonSerializer.Serialize(self, ContentAuthenticity.Schema.Settings.Converter.Settings);
     }
 
-    internal static class Converter
+    internal static partial class Converter
     {
         public static readonly JsonSerializerOptions Settings = new(JsonSerializerDefaults.General)
         {
             Converters =
             {
-                FetchScopeConverter.Singleton,
-                CertificateStatusFetchEnumConverter.Singleton,
-                IntentConverter.Singleton,
+                TimeStampFetchScopeConverter.Singleton,
+                OcspFetchScopeConverter.Singleton,
+                IntentUnionConverter.Singleton,
                 IntentEnumConverter.Singleton,
-                FormatEnumConverter.Singleton,
-                QualityConverter.Singleton,
-                AlgConverter.Singleton,
-                TrustKindConverter.Singleton,
+                ThumbnailFormatConverter.Singleton,
+                ThumbnailQualityConverter.Singleton,
+                SigningAlgSchemaConverter.Singleton,
+                TrustListKindConverter.Singleton,
                 new DateOnlyConverter(),
                 new TimeOnlyConverter(),
                 IsoDateTimeOffsetConverter.Singleton
@@ -1497,102 +1509,129 @@ namespace ContentAuthenticity.Schema.Settings
         };
     }
 
-    internal class FetchScopeConverter : JsonConverter<FetchScope>
+    internal class PurpleMinMaxValueCheckConverter : JsonConverter<long>
     {
-        public override bool CanConvert(Type t) => t == typeof(FetchScope);
+        public override bool CanConvert(Type t) => t == typeof(long);
 
-        public override FetchScope Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        public override long Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetInt64();
+            if (value >= 0)
+            {
+                return value;
+            }
+            throw new JsonException("Cannot unmarshal type long");
+        }
+
+        public override void Write(Utf8JsonWriter writer, long value, JsonSerializerOptions options)
+        {
+            if (value >= 0)
+            {
+                JsonSerializer.Serialize(writer, value, options);
+                return;
+            }
+            throw new NotSupportedException("Cannot marshal type long");
+        }
+
+        public static readonly PurpleMinMaxValueCheckConverter Singleton = new PurpleMinMaxValueCheckConverter();
+    }
+
+    internal class TimeStampFetchScopeConverter : JsonConverter<TimeStampFetchScope>
+    {
+        public override bool CanConvert(Type t) => t == typeof(TimeStampFetchScope);
+
+        public override TimeStampFetchScope Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             var value = reader.GetString();
             switch (value)
             {
-                case "all":
-                    return FetchScope.All;
                 case "parent":
-                    return FetchScope.Parent;
+                    return TimeStampFetchScope.Parent;
+                case "all":
+                    return TimeStampFetchScope.All;
             }
-            throw new Exception("Cannot unmarshal type FetchScope");
+            throw new JsonException("Cannot unmarshal type TimeStampFetchScope");
         }
 
-        public override void Write(Utf8JsonWriter writer, FetchScope value, JsonSerializerOptions options)
+        public override void Write(Utf8JsonWriter writer, TimeStampFetchScope value, JsonSerializerOptions options)
         {
             switch (value)
             {
-                case FetchScope.All:
-                    JsonSerializer.Serialize(writer, "all", options);
-                    return;
-                case FetchScope.Parent:
+                case TimeStampFetchScope.Parent:
                     JsonSerializer.Serialize(writer, "parent", options);
                     return;
+                case TimeStampFetchScope.All:
+                    JsonSerializer.Serialize(writer, "all", options);
+                    return;
             }
-            throw new Exception("Cannot marshal type FetchScope");
+            throw new NotSupportedException("Cannot marshal type TimeStampFetchScope");
         }
 
-        public static readonly FetchScopeConverter Singleton = new FetchScopeConverter();
+        public static readonly TimeStampFetchScopeConverter Singleton = new TimeStampFetchScopeConverter();
     }
 
-    internal class CertificateStatusFetchEnumConverter : JsonConverter<CertificateStatusFetchEnum>
+    internal class OcspFetchScopeConverter : JsonConverter<OcspFetchScope>
     {
-        public override bool CanConvert(Type t) => t == typeof(CertificateStatusFetchEnum);
+        public override bool CanConvert(Type t) => t == typeof(OcspFetchScope);
 
-        public override CertificateStatusFetchEnum Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        public override OcspFetchScope Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             var value = reader.GetString();
             switch (value)
             {
-                case "active":
-                    return CertificateStatusFetchEnum.Active;
                 case "all":
-                    return CertificateStatusFetchEnum.All;
+                    return OcspFetchScope.All;
+                case "active":
+                    return OcspFetchScope.Active;
             }
-            throw new Exception("Cannot unmarshal type CertificateStatusFetchEnum");
+            throw new JsonException("Cannot unmarshal type OcspFetchScope");
         }
 
-        public override void Write(Utf8JsonWriter writer, CertificateStatusFetchEnum value, JsonSerializerOptions options)
+        public override void Write(Utf8JsonWriter writer, OcspFetchScope value, JsonSerializerOptions options)
         {
             switch (value)
             {
-                case CertificateStatusFetchEnum.Active:
-                    JsonSerializer.Serialize(writer, "active", options);
-                    return;
-                case CertificateStatusFetchEnum.All:
+                case OcspFetchScope.All:
                     JsonSerializer.Serialize(writer, "all", options);
                     return;
+                case OcspFetchScope.Active:
+                    JsonSerializer.Serialize(writer, "active", options);
+                    return;
             }
-            throw new Exception("Cannot marshal type CertificateStatusFetchEnum");
+            throw new NotSupportedException("Cannot marshal type OcspFetchScope");
         }
 
-        public static readonly CertificateStatusFetchEnumConverter Singleton = new CertificateStatusFetchEnumConverter();
+        public static readonly OcspFetchScopeConverter Singleton = new OcspFetchScopeConverter();
     }
 
-    internal class IntentConverter : JsonConverter<Intent>
+    internal class IntentUnionConverter : JsonConverter<IntentUnion>
     {
-        public override bool CanConvert(Type t) => t == typeof(Intent);
+        public override bool CanConvert(Type t) => t == typeof(IntentUnion);
 
-        public override Intent Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        public override IntentUnion Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             switch (reader.TokenType)
             {
                 case JsonTokenType.Null:
-                    return new Intent { };
+                    return new IntentUnion { };
                 case JsonTokenType.String:
                     var stringValue = reader.GetString();
                     switch (stringValue)
                     {
                         case "edit":
-                            return new Intent { Enum = IntentEnum.Edit };
+                            return new IntentUnion { Enum = IntentEnum.Edit };
                         case "update":
-                            return new Intent { Enum = IntentEnum.Update };
+                            return new IntentUnion { Enum = IntentEnum.Update };
                     }
                     break;
                 case JsonTokenType.StartObject:
                     var objectValue = JsonSerializer.Deserialize<IntentClass>(ref reader, options);
-                    return new Intent { IntentClass = objectValue };
+                    return new IntentUnion { IntentClass = objectValue };
             }
-            throw new Exception("Cannot unmarshal type Intent");
+            throw new JsonException("Cannot unmarshal type IntentUnion");
         }
 
-        public override void Write(Utf8JsonWriter writer, Intent value, JsonSerializerOptions options)
+        public override void Write(Utf8JsonWriter writer, IntentUnion value, JsonSerializerOptions options)
         {
             if (value.IsNull)
             {
@@ -1616,10 +1655,10 @@ namespace ContentAuthenticity.Schema.Settings
                 JsonSerializer.Serialize(writer, value.IntentClass, options);
                 return;
             }
-            throw new Exception("Cannot marshal type Intent");
+            throw new NotSupportedException("Cannot marshal type IntentUnion");
         }
 
-        public static readonly IntentConverter Singleton = new IntentConverter();
+        public static readonly IntentUnionConverter Singleton = new IntentUnionConverter();
     }
 
     internal class IntentEnumConverter : JsonConverter<IntentEnum>
@@ -1636,7 +1675,7 @@ namespace ContentAuthenticity.Schema.Settings
                 case "update":
                     return IntentEnum.Update;
             }
-            throw new Exception("Cannot unmarshal type IntentEnum");
+            throw new JsonException("Cannot unmarshal type IntentEnum");
         }
 
         public override void Write(Utf8JsonWriter writer, IntentEnum value, JsonSerializerOptions options)
@@ -1650,196 +1689,412 @@ namespace ContentAuthenticity.Schema.Settings
                     JsonSerializer.Serialize(writer, "update", options);
                     return;
             }
-            throw new Exception("Cannot marshal type IntentEnum");
+            throw new NotSupportedException("Cannot marshal type IntentEnum");
         }
 
         public static readonly IntentEnumConverter Singleton = new IntentEnumConverter();
     }
 
-    internal class FormatEnumConverter : JsonConverter<FormatEnum>
+    internal class ThumbnailFormatConverter : JsonConverter<ThumbnailFormat>
     {
-        public override bool CanConvert(Type t) => t == typeof(FormatEnum);
+        public override bool CanConvert(Type t) => t == typeof(ThumbnailFormat);
 
-        public override FormatEnum Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        public override ThumbnailFormat Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             var value = reader.GetString();
             switch (value)
             {
-                case "gif":
-                    return FormatEnum.Gif;
-                case "jpeg":
-                    return FormatEnum.Jpeg;
                 case "png":
-                    return FormatEnum.Png;
-                case "tiff":
-                    return FormatEnum.Tiff;
+                    return ThumbnailFormat.Png;
+                case "jpeg":
+                    return ThumbnailFormat.Jpeg;
+                case "gif":
+                    return ThumbnailFormat.Gif;
                 case "webp":
-                    return FormatEnum.Webp;
+                    return ThumbnailFormat.Webp;
+                case "tiff":
+                    return ThumbnailFormat.Tiff;
             }
-            throw new Exception("Cannot unmarshal type FormatEnum");
+            throw new JsonException("Cannot unmarshal type ThumbnailFormat");
         }
 
-        public override void Write(Utf8JsonWriter writer, FormatEnum value, JsonSerializerOptions options)
+        public override void Write(Utf8JsonWriter writer, ThumbnailFormat value, JsonSerializerOptions options)
         {
             switch (value)
             {
-                case FormatEnum.Gif:
-                    JsonSerializer.Serialize(writer, "gif", options);
-                    return;
-                case FormatEnum.Jpeg:
-                    JsonSerializer.Serialize(writer, "jpeg", options);
-                    return;
-                case FormatEnum.Png:
+                case ThumbnailFormat.Png:
                     JsonSerializer.Serialize(writer, "png", options);
                     return;
-                case FormatEnum.Tiff:
-                    JsonSerializer.Serialize(writer, "tiff", options);
+                case ThumbnailFormat.Jpeg:
+                    JsonSerializer.Serialize(writer, "jpeg", options);
                     return;
-                case FormatEnum.Webp:
+                case ThumbnailFormat.Gif:
+                    JsonSerializer.Serialize(writer, "gif", options);
+                    return;
+                case ThumbnailFormat.Webp:
                     JsonSerializer.Serialize(writer, "webp", options);
                     return;
+                case ThumbnailFormat.Tiff:
+                    JsonSerializer.Serialize(writer, "tiff", options);
+                    return;
             }
-            throw new Exception("Cannot marshal type FormatEnum");
+            throw new NotSupportedException("Cannot marshal type ThumbnailFormat");
         }
 
-        public static readonly FormatEnumConverter Singleton = new FormatEnumConverter();
+        public static readonly ThumbnailFormatConverter Singleton = new ThumbnailFormatConverter();
     }
 
-    internal class QualityConverter : JsonConverter<Quality>
+    internal class ThumbnailQualityConverter : JsonConverter<ThumbnailQuality>
     {
-        public override bool CanConvert(Type t) => t == typeof(Quality);
+        public override bool CanConvert(Type t) => t == typeof(ThumbnailQuality);
 
-        public override Quality Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        public override ThumbnailQuality Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             var value = reader.GetString();
             switch (value)
             {
-                case "high":
-                    return Quality.High;
                 case "low":
-                    return Quality.Low;
+                    return ThumbnailQuality.Low;
                 case "medium":
-                    return Quality.Medium;
+                    return ThumbnailQuality.Medium;
+                case "high":
+                    return ThumbnailQuality.High;
             }
-            throw new Exception("Cannot unmarshal type Quality");
+            throw new JsonException("Cannot unmarshal type ThumbnailQuality");
         }
 
-        public override void Write(Utf8JsonWriter writer, Quality value, JsonSerializerOptions options)
+        public override void Write(Utf8JsonWriter writer, ThumbnailQuality value, JsonSerializerOptions options)
         {
             switch (value)
             {
-                case Quality.High:
-                    JsonSerializer.Serialize(writer, "high", options);
-                    return;
-                case Quality.Low:
+                case ThumbnailQuality.Low:
                     JsonSerializer.Serialize(writer, "low", options);
                     return;
-                case Quality.Medium:
+                case ThumbnailQuality.Medium:
                     JsonSerializer.Serialize(writer, "medium", options);
                     return;
+                case ThumbnailQuality.High:
+                    JsonSerializer.Serialize(writer, "high", options);
+                    return;
             }
-            throw new Exception("Cannot marshal type Quality");
+            throw new NotSupportedException("Cannot marshal type ThumbnailQuality");
         }
 
-        public static readonly QualityConverter Singleton = new QualityConverter();
+        public static readonly ThumbnailQualityConverter Singleton = new ThumbnailQualityConverter();
     }
 
-    internal class AlgConverter : JsonConverter<Alg>
+    internal class SigningAlgSchemaConverter : JsonConverter<SigningAlgSchema>
     {
-        public override bool CanConvert(Type t) => t == typeof(Alg);
+        public override bool CanConvert(Type t) => t == typeof(SigningAlgSchema);
 
-        public override Alg Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        public override SigningAlgSchema Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             var value = reader.GetString();
             switch (value)
             {
-                case "Ed25519":
-                    return Alg.Ed25519;
                 case "Es256":
-                    return Alg.Es256;
+                    return SigningAlgSchema.Es256;
                 case "Es384":
-                    return Alg.Es384;
+                    return SigningAlgSchema.Es384;
                 case "Es512":
-                    return Alg.Es512;
+                    return SigningAlgSchema.Es512;
                 case "Ps256":
-                    return Alg.Ps256;
+                    return SigningAlgSchema.Ps256;
                 case "Ps384":
-                    return Alg.Ps384;
+                    return SigningAlgSchema.Ps384;
                 case "Ps512":
-                    return Alg.Ps512;
+                    return SigningAlgSchema.Ps512;
+                case "Ed25519":
+                    return SigningAlgSchema.Ed25519;
             }
-            throw new Exception("Cannot unmarshal type Alg");
+            throw new JsonException("Cannot unmarshal type SigningAlgSchema");
         }
 
-        public override void Write(Utf8JsonWriter writer, Alg value, JsonSerializerOptions options)
+        public override void Write(Utf8JsonWriter writer, SigningAlgSchema value, JsonSerializerOptions options)
         {
             switch (value)
             {
-                case Alg.Ed25519:
-                    JsonSerializer.Serialize(writer, "Ed25519", options);
-                    return;
-                case Alg.Es256:
+                case SigningAlgSchema.Es256:
                     JsonSerializer.Serialize(writer, "Es256", options);
                     return;
-                case Alg.Es384:
+                case SigningAlgSchema.Es384:
                     JsonSerializer.Serialize(writer, "Es384", options);
                     return;
-                case Alg.Es512:
+                case SigningAlgSchema.Es512:
                     JsonSerializer.Serialize(writer, "Es512", options);
                     return;
-                case Alg.Ps256:
+                case SigningAlgSchema.Ps256:
                     JsonSerializer.Serialize(writer, "Ps256", options);
                     return;
-                case Alg.Ps384:
+                case SigningAlgSchema.Ps384:
                     JsonSerializer.Serialize(writer, "Ps384", options);
                     return;
-                case Alg.Ps512:
+                case SigningAlgSchema.Ps512:
                     JsonSerializer.Serialize(writer, "Ps512", options);
                     return;
+                case SigningAlgSchema.Ed25519:
+                    JsonSerializer.Serialize(writer, "Ed25519", options);
+                    return;
             }
-            throw new Exception("Cannot marshal type Alg");
+            throw new NotSupportedException("Cannot marshal type SigningAlgSchema");
         }
 
-        public static readonly AlgConverter Singleton = new AlgConverter();
+        public static readonly SigningAlgSchemaConverter Singleton = new SigningAlgSchemaConverter();
     }
 
-    internal class TrustKindConverter : JsonConverter<TrustKind>
+    internal class FluffyMinMaxValueCheckConverter : JsonConverter<long>
     {
-        public override bool CanConvert(Type t) => t == typeof(TrustKind);
+        public override bool CanConvert(Type t) => t == typeof(long);
 
-        public override TrustKind Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        public override long Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetInt64();
+            if (value >= 0)
+            {
+                return value;
+            }
+            throw new JsonException("Cannot unmarshal type long");
+        }
+
+        public override void Write(Utf8JsonWriter writer, long value, JsonSerializerOptions options)
+        {
+            if (value >= 0)
+            {
+                JsonSerializer.Serialize(writer, value, options);
+                return;
+            }
+            throw new NotSupportedException("Cannot marshal type long");
+        }
+
+        public static readonly FluffyMinMaxValueCheckConverter Singleton = new FluffyMinMaxValueCheckConverter();
+    }
+
+    internal class TentacledMinMaxValueCheckConverter : JsonConverter<long>
+    {
+        public override bool CanConvert(Type t) => t == typeof(long);
+
+        public override long Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetInt64();
+            if (value >= 0)
+            {
+                return value;
+            }
+            throw new JsonException("Cannot unmarshal type long");
+        }
+
+        public override void Write(Utf8JsonWriter writer, long value, JsonSerializerOptions options)
+        {
+            if (value >= 0)
+            {
+                JsonSerializer.Serialize(writer, value, options);
+                return;
+            }
+            throw new NotSupportedException("Cannot marshal type long");
+        }
+
+        public static readonly TentacledMinMaxValueCheckConverter Singleton = new TentacledMinMaxValueCheckConverter();
+    }
+
+    internal class StickyMinMaxValueCheckConverter : JsonConverter<long>
+    {
+        public override bool CanConvert(Type t) => t == typeof(long);
+
+        public override long Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetInt64();
+            if (value >= 0)
+            {
+                return value;
+            }
+            throw new JsonException("Cannot unmarshal type long");
+        }
+
+        public override void Write(Utf8JsonWriter writer, long value, JsonSerializerOptions options)
+        {
+            if (value >= 0)
+            {
+                JsonSerializer.Serialize(writer, value, options);
+                return;
+            }
+            throw new NotSupportedException("Cannot marshal type long");
+        }
+
+        public static readonly StickyMinMaxValueCheckConverter Singleton = new StickyMinMaxValueCheckConverter();
+    }
+
+    internal class IndigoMinMaxValueCheckConverter : JsonConverter<long>
+    {
+        public override bool CanConvert(Type t) => t == typeof(long);
+
+        public override long Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetInt64();
+            if (value >= 0)
+            {
+                return value;
+            }
+            throw new JsonException("Cannot unmarshal type long");
+        }
+
+        public override void Write(Utf8JsonWriter writer, long value, JsonSerializerOptions options)
+        {
+            if (value >= 0)
+            {
+                JsonSerializer.Serialize(writer, value, options);
+                return;
+            }
+            throw new NotSupportedException("Cannot marshal type long");
+        }
+
+        public static readonly IndigoMinMaxValueCheckConverter Singleton = new IndigoMinMaxValueCheckConverter();
+    }
+
+    internal class IndecentMinMaxValueCheckConverter : JsonConverter<long>
+    {
+        public override bool CanConvert(Type t) => t == typeof(long);
+
+        public override long Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetInt64();
+            if (value >= 0)
+            {
+                return value;
+            }
+            throw new JsonException("Cannot unmarshal type long");
+        }
+
+        public override void Write(Utf8JsonWriter writer, long value, JsonSerializerOptions options)
+        {
+            if (value >= 0)
+            {
+                JsonSerializer.Serialize(writer, value, options);
+                return;
+            }
+            throw new NotSupportedException("Cannot marshal type long");
+        }
+
+        public static readonly IndecentMinMaxValueCheckConverter Singleton = new IndecentMinMaxValueCheckConverter();
+    }
+
+    internal class HilariousMinMaxValueCheckConverter : JsonConverter<long>
+    {
+        public override bool CanConvert(Type t) => t == typeof(long);
+
+        public override long Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetInt64();
+            if (value >= 0)
+            {
+                return value;
+            }
+            throw new JsonException("Cannot unmarshal type long");
+        }
+
+        public override void Write(Utf8JsonWriter writer, long value, JsonSerializerOptions options)
+        {
+            if (value >= 0)
+            {
+                JsonSerializer.Serialize(writer, value, options);
+                return;
+            }
+            throw new NotSupportedException("Cannot marshal type long");
+        }
+
+        public static readonly HilariousMinMaxValueCheckConverter Singleton = new HilariousMinMaxValueCheckConverter();
+    }
+
+    internal class TrustListKindConverter : JsonConverter<TrustListKind>
+    {
+        public override bool CanConvert(Type t) => t == typeof(TrustListKind);
+
+        public override TrustListKind Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             var value = reader.GetString();
             switch (value)
             {
-                case "cawg":
-                    return TrustKind.Cawg;
                 case "manifest":
-                    return TrustKind.Manifest;
+                    return TrustListKind.Manifest;
                 case "tsa":
-                    return TrustKind.Tsa;
+                    return TrustListKind.Tsa;
+                case "cawg":
+                    return TrustListKind.Cawg;
             }
-            throw new Exception("Cannot unmarshal type TrustKind");
+            throw new JsonException("Cannot unmarshal type TrustListKind");
         }
 
-        public override void Write(Utf8JsonWriter writer, TrustKind value, JsonSerializerOptions options)
+        public override void Write(Utf8JsonWriter writer, TrustListKind value, JsonSerializerOptions options)
         {
             switch (value)
             {
-                case TrustKind.Cawg:
-                    JsonSerializer.Serialize(writer, "cawg", options);
-                    return;
-                case TrustKind.Manifest:
+                case TrustListKind.Manifest:
                     JsonSerializer.Serialize(writer, "manifest", options);
                     return;
-                case TrustKind.Tsa:
+                case TrustListKind.Tsa:
                     JsonSerializer.Serialize(writer, "tsa", options);
                     return;
+                case TrustListKind.Cawg:
+                    JsonSerializer.Serialize(writer, "cawg", options);
+                    return;
             }
-            throw new Exception("Cannot marshal type TrustKind");
+            throw new NotSupportedException("Cannot marshal type TrustListKind");
         }
 
-        public static readonly TrustKindConverter Singleton = new TrustKindConverter();
+        public static readonly TrustListKindConverter Singleton = new TrustListKindConverter();
+    }
+
+    internal class AmbitiousMinMaxValueCheckConverter : JsonConverter<long>
+    {
+        public override bool CanConvert(Type t) => t == typeof(long);
+
+        public override long Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetInt64();
+            if (value >= 0)
+            {
+                return value;
+            }
+            throw new JsonException("Cannot unmarshal type long");
+        }
+
+        public override void Write(Utf8JsonWriter writer, long value, JsonSerializerOptions options)
+        {
+            if (value >= 0)
+            {
+                JsonSerializer.Serialize(writer, value, options);
+                return;
+            }
+            throw new NotSupportedException("Cannot marshal type long");
+        }
+
+        public static readonly AmbitiousMinMaxValueCheckConverter Singleton = new AmbitiousMinMaxValueCheckConverter();
+    }
+
+    internal class CunningMinMaxValueCheckConverter : JsonConverter<long>
+    {
+        public override bool CanConvert(Type t) => t == typeof(long);
+
+        public override long Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetInt64();
+            if (value >= 0)
+            {
+                return value;
+            }
+            throw new JsonException("Cannot unmarshal type long");
+        }
+
+        public override void Write(Utf8JsonWriter writer, long value, JsonSerializerOptions options)
+        {
+            if (value >= 0)
+            {
+                JsonSerializer.Serialize(writer, value, options);
+                return;
+            }
+            throw new NotSupportedException("Cannot marshal type long");
+        }
+
+        public static readonly CunningMinMaxValueCheckConverter Singleton = new CunningMinMaxValueCheckConverter();
     }
     
     public class DateOnlyConverter : JsonConverter<DateOnly>
@@ -1944,7 +2199,7 @@ namespace ContentAuthenticity.Schema.Settings
                 }
                 else
                 {
-                        return default(DateTimeOffset);
+                        throw new JsonException("Cannot unmarshal date-time");
                 }
         }
 

@@ -32,7 +32,7 @@ namespace ContentAuthenticity.Schema.Builder
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("assertions")]
-        public AssertionElement[]? Assertions { get; set; }
+        public AssertionDefinition[]? Assertions { get; set; }
 
         /// <summary>
         /// Software that generated the claim, as a list of [`ClaimGeneratorInfo`].
@@ -44,7 +44,7 @@ namespace ContentAuthenticity.Schema.Builder
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("claim_generator_info")]
-        public ClaimGeneratorInfoElement[]? ClaimGeneratorInfo { get; set; }
+        public ClaimGeneratorInfo[]? ClaimGeneratorInfo { get; set; }
 
         /// <summary>
         /// The version of the claim.  Defaults to 2.
@@ -57,6 +57,7 @@ namespace ContentAuthenticity.Schema.Builder
         /// guide](https://github.com/contentauth/c2pa-rs/blob/main/docs/c2pa-v1-signing-migration.md).
         /// </summary>
         [JsonPropertyName("claim_version")]
+        [JsonConverter(typeof(MinMaxValueCheckConverter))]
         public long? ClaimVersion { get; set; }
 
         /// <summary>
@@ -88,7 +89,7 @@ namespace ContentAuthenticity.Schema.Builder
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("ingredients")]
-        public IngredientElement[]? Ingredients { get; set; }
+        public Ingredient[]? Ingredients { get; set; }
 
         /// <summary>
         /// Instance ID from `xmpMM:InstanceID` in XMP metadata.
@@ -108,7 +109,7 @@ namespace ContentAuthenticity.Schema.Builder
         /// Optional manifest metadata. This will be deprecated in the future; not recommended to use.
         /// </summary>
         [JsonPropertyName("metadata")]
-        public MetadatumElement[]? Metadata { get; set; }
+        public AssertionMetadata[]? Metadata { get; set; }
 
         /// <summary>
         /// JUMBF URIs of assertions to redact from ingredient manifests.
@@ -128,7 +129,7 @@ namespace ContentAuthenticity.Schema.Builder
         /// Must be available when the manifest is signed.
         /// </summary>
         [JsonPropertyName("thumbnail")]
-        public ThumbnailClass? Thumbnail { get; set; }
+        public IngredientResourceRef? Thumbnail { get; set; }
 
         /// <summary>
         /// A human-readable title, generally source filename.
@@ -148,7 +149,7 @@ namespace ContentAuthenticity.Schema.Builder
     /// Defines an assertion that consists of a label that can be either
     /// a C2PA-defined assertion label or a custom label in reverse domain format.
     /// </summary>
-    public partial class AssertionElement
+    public partial class AssertionDefinition
     {
         /// <summary>
         /// True if this assertion is attributed to the signer (defaults to false)
@@ -168,7 +169,7 @@ namespace ContentAuthenticity.Schema.Builder
         /// The kind of assertion data, either Cbor or Json (defaults to Cbor)
         /// </summary>
         [JsonPropertyName("kind")]
-        public KindEnum? Kind { get; set; }
+        public ManifestAssertionKind? Kind { get; set; }
 
         /// <summary>
         /// An assertion label in reverse domain format
@@ -182,13 +183,13 @@ namespace ContentAuthenticity.Schema.Builder
     ///
     /// This structure is also used for actions softwareAgent
     /// </summary>
-    public partial class ClaimGeneratorInfoElement
+    public partial class ClaimGeneratorInfo
     {
         /// <summary>
         /// hashed URI to the icon (either embedded or remote)
         /// </summary>
         [JsonPropertyName("icon")]
-        public IconClass? Icon { get; set; }
+        public ResourceRef? Icon { get; set; }
 
         /// <summary>
         /// A human readable string naming the claim_generator
@@ -230,7 +231,7 @@ namespace ContentAuthenticity.Schema.Builder
     ///
     /// Specification](https://spec.c2pa.org/specifications/specifications/2.3/specs/C2PA_Specification.html#_uri_references).
     /// </summary>
-    public partial class IconClass
+    public partial class ResourceRef
     {
         /// <summary>
         /// The algorithm used to hash the resource (if applicable).
@@ -245,7 +246,7 @@ namespace ContentAuthenticity.Schema.Builder
         /// More detailed data types as defined in the C2PA spec.
         /// </summary>
         [JsonPropertyName("data_types")]
-        public DataTypeElement[]? DataTypes { get; set; }
+        public AssetType[]? DataTypes { get; set; }
 
         /// <summary>
         /// The mime type of the referenced resource.
@@ -281,7 +282,7 @@ namespace ContentAuthenticity.Schema.Builder
         public string? Url { get; set; }
     }
 
-    public partial class DataTypeElement
+    public partial class AssetType
     {
         [JsonPropertyName("type")]
         public string Type { get; set; }
@@ -293,7 +294,7 @@ namespace ContentAuthenticity.Schema.Builder
     /// <summary>
     /// An `Ingredient` is any external asset that has been used in the creation of an asset.
     /// </summary>
-    public partial class IngredientElement
+    public partial class Ingredient
     {
         /// <summary>
         /// The active manifest label (if one exists).
@@ -311,13 +312,13 @@ namespace ContentAuthenticity.Schema.Builder
         /// A reference to the actual data of the ingredient.
         /// </summary>
         [JsonPropertyName("data")]
-        public ThumbnailClass? Data { get; set; }
+        public IngredientResourceRef? Data { get; set; }
 
         /// <summary>
         /// Additional information about the data's type to the ingredient V2 structure.
         /// </summary>
         [JsonPropertyName("data_types")]
-        public DataTypeElement[]? DataTypes { get; set; }
+        public AssetType[]? DataTypes { get; set; }
 
         /// <summary>
         /// Additional description of the ingredient.
@@ -382,7 +383,7 @@ namespace ContentAuthenticity.Schema.Builder
         /// [`ManifestStore`]: crate::ManifestStore
         /// </summary>
         [JsonPropertyName("manifest_data")]
-        public ThumbnailClass? ManifestData { get; set; }
+        public IngredientResourceRef? ManifestData { get; set; }
 
         /// <summary>
         /// Any additional [`Metadata`] as defined in the C2PA spec.
@@ -390,10 +391,10 @@ namespace ContentAuthenticity.Schema.Builder
         /// [`Metadata`]: crate::Metadata
         /// </summary>
         [JsonPropertyName("metadata")]
-        public MetadatumElement? Metadata { get; set; }
+        public AssertionMetadata? Metadata { get; set; }
 
         [JsonPropertyName("ocsp_responses")]
-        public ThumbnailClass[]? OcspResponses { get; set; }
+        public IngredientResourceRef[]? OcspResponses { get; set; }
 
         /// <summary>
         /// URI from `dcterms:provenance` in XMP metadata.
@@ -416,7 +417,7 @@ namespace ContentAuthenticity.Schema.Builder
         /// A tuple of thumbnail MIME format (for example `image/jpeg`) and binary bits of the image.
         /// </summary>
         [JsonPropertyName("thumbnail")]
-        public ThumbnailClass? Thumbnail { get; set; }
+        public IngredientResourceRef? Thumbnail { get; set; }
 
         /// <summary>
         /// A human-readable title, generally source filename.
@@ -428,13 +429,13 @@ namespace ContentAuthenticity.Schema.Builder
         /// Validation results (Ingredient.V3)
         /// </summary>
         [JsonPropertyName("validation_results")]
-        public ValidationResultsClass? ValidationResults { get; set; }
+        public ValidationResults? ValidationResults { get; set; }
 
         /// <summary>
         /// Validation status (Ingredient v1 &amp; v2)
         /// </summary>
         [JsonPropertyName("validation_status")]
-        public ValidationStatusElement[]? ValidationStatus { get; set; }
+        public ValidationStatus[]? ValidationStatus { get; set; }
     }
 
     /// <summary>
@@ -443,7 +444,7 @@ namespace ContentAuthenticity.Schema.Builder
     /// The underlying data can be read as a stream via
     /// [`Reader::resource_to_stream`][crate::Reader::resource_to_stream].
     /// </summary>
-    public partial class ThumbnailClass
+    public partial class IngredientResourceRef
     {
         /// <summary>
         /// The algorithm used to hash the resource (if applicable).
@@ -455,7 +456,7 @@ namespace ContentAuthenticity.Schema.Builder
         /// More detailed data types as defined in the C2PA spec.
         /// </summary>
         [JsonPropertyName("data_types")]
-        public DataTypeElement[]? DataTypes { get; set; }
+        public AssetType[]? DataTypes { get; set; }
 
         /// <summary>
         /// The mime type of the referenced resource.
@@ -489,7 +490,7 @@ namespace ContentAuthenticity.Schema.Builder
     /// or
     /// [`SoftBindingScope::region`][crate::assertions::soft_binding::SoftBindingScope::region].
     /// </summary>
-    public partial class RegionOfInterestClass
+    public partial class RegionOfInterest
     {
         /// <summary>
         /// A free-text string.
@@ -508,7 +509,7 @@ namespace ContentAuthenticity.Schema.Builder
         /// Additional information about the asset.
         /// </summary>
         [JsonPropertyName("metadata")]
-        public MetadatumElement? Metadata { get; set; }
+        public AssertionMetadata? Metadata { get; set; }
 
         /// <summary>
         /// A free-text string representing a human-readable name for the region which might be used
@@ -521,7 +522,7 @@ namespace ContentAuthenticity.Schema.Builder
         /// A range describing the region of interest for the specific asset.
         /// </summary>
         [JsonPropertyName("region")]
-        public RegionElement[] Region { get; set; }
+        public Range[] Region { get; set; }
 
         /// <summary>
         /// A value from a controlled vocabulary such as
@@ -539,10 +540,10 @@ namespace ContentAuthenticity.Schema.Builder
     /// The AssertionMetadata structure can be used as part of other assertions or on its own to
     /// reference others
     /// </summary>
-    public partial class MetadatumElement
+    public partial class AssertionMetadata
     {
         [JsonPropertyName("dataSource")]
-        public DataSourceClass? DataSource { get; set; }
+        public DataSource? DataSource { get; set; }
 
         [JsonPropertyName("dateTime")]
         public string? DateTime { get; set; }
@@ -551,55 +552,55 @@ namespace ContentAuthenticity.Schema.Builder
         public Dictionary<string, Dictionary<string, string>>[]? Localizations { get; set; }
 
         [JsonPropertyName("reference")]
-        public ReferenceElement? Reference { get; set; }
+        public HashedUri? Reference { get; set; }
 
         [JsonPropertyName("regionOfInterest")]
-        public RegionOfInterestClass? RegionOfInterest { get; set; }
+        public RegionOfInterest? RegionOfInterest { get; set; }
 
         [JsonPropertyName("reviewRatings")]
-        public ReviewRatingElement[]? ReviewRatings { get; set; }
+        public ReviewRating[]? ReviewRatings { get; set; }
     }
 
     /// <summary>
     /// A spatial, temporal, frame, or textual range describing the region of interest.
     /// </summary>
-    public partial class RegionElement
+    public partial class Range
     {
         /// <summary>
         /// A frame range.
         /// </summary>
         [JsonPropertyName("frame")]
-        public FrameClass? Frame { get; set; }
+        public Frame? Frame { get; set; }
 
         /// <summary>
         /// A item identifier.
         /// </summary>
         [JsonPropertyName("item")]
-        public ItemClass? Item { get; set; }
+        public Item? Item { get; set; }
 
         /// <summary>
         /// A spatial range.
         /// </summary>
         [JsonPropertyName("shape")]
-        public ShapeClass? Shape { get; set; }
+        public Shape? Shape { get; set; }
 
         /// <summary>
         /// A textual range.
         /// </summary>
         [JsonPropertyName("text")]
-        public TextClass? Text { get; set; }
+        public Text? Text { get; set; }
 
         /// <summary>
         /// A temporal range.
         /// </summary>
         [JsonPropertyName("time")]
-        public TimeClass? Time { get; set; }
+        public Time? Time { get; set; }
 
         /// <summary>
         /// The type of range of interest.
         /// </summary>
         [JsonPropertyName("type")]
-        public RegionType Type { get; set; }
+        public RangeType Type { get; set; }
     }
 
     /// <summary>
@@ -607,7 +608,7 @@ namespace ContentAuthenticity.Schema.Builder
     ///
     /// If both `start` and `end` are missing, the frame will span the entire asset.
     /// </summary>
-    public partial class FrameClass
+    public partial class Frame
     {
         /// <summary>
         /// The end of the frame inclusive or the end of the asset if not present.
@@ -627,7 +628,7 @@ namespace ContentAuthenticity.Schema.Builder
     /// <summary>
     /// Description of the boundaries of an identified range.
     /// </summary>
-    public partial class ItemClass
+    public partial class Item
     {
         /// <summary>
         /// The container-specific term used to identify items, such as "track_id" for MP4 or
@@ -647,7 +648,7 @@ namespace ContentAuthenticity.Schema.Builder
     /// <summary>
     /// A spatial range representing rectangle, circle, or a polygon.
     /// </summary>
-    public partial class ShapeClass
+    public partial class Shape
     {
         /// <summary>
         /// The height of a rectnagle.
@@ -669,7 +670,7 @@ namespace ContentAuthenticity.Schema.Builder
         /// THe origin of the coordinate in the shape.
         /// </summary>
         [JsonPropertyName("origin")]
-        public Origin Origin { get; set; }
+        public Coordinate Origin { get; set; }
 
         /// <summary>
         /// The type of shape.
@@ -681,7 +682,7 @@ namespace ContentAuthenticity.Schema.Builder
         /// The type of unit for the shape range.
         /// </summary>
         [JsonPropertyName("unit")]
-        public Unit Unit { get; set; }
+        public UnitType Unit { get; set; }
 
         /// <summary>
         /// The vertices of the polygon.
@@ -689,7 +690,7 @@ namespace ContentAuthenticity.Schema.Builder
         /// This field can be ignored for rectangles and circles.
         /// </summary>
         [JsonPropertyName("vertices")]
-        public Origin[]? Vertices { get; set; }
+        public Coordinate[]? Vertices { get; set; }
 
         /// <summary>
         /// The width for rectangles or diameter for circles.
@@ -705,7 +706,7 @@ namespace ContentAuthenticity.Schema.Builder
     ///
     /// An x, y coordinate used for specifying vertices in polygons.
     /// </summary>
-    public partial class Origin
+    public partial class Coordinate
     {
         /// <summary>
         /// The coordinate along the x-axis.
@@ -723,31 +724,31 @@ namespace ContentAuthenticity.Schema.Builder
     /// <summary>
     /// A textual range representing multiple (possibly discontinuous) ranges of text.
     /// </summary>
-    public partial class TextClass
+    public partial class Text
     {
         /// <summary>
         /// The ranges of text to select.
         /// </summary>
         [JsonPropertyName("selectors")]
-        public SelectorElement[] Selectors { get; set; }
+        public TextSelectorRange[] Selectors { get; set; }
     }
 
     /// <summary>
     /// One or two [`TextSelector`] identifiying the range to select.
     /// </summary>
-    public partial class SelectorElement
+    public partial class TextSelectorRange
     {
         /// <summary>
         /// The end of the text range.
         /// </summary>
         [JsonPropertyName("end")]
-        public EndClass? End { get; set; }
+        public TextSelector? End { get; set; }
 
         /// <summary>
         /// The start (or entire) text range.
         /// </summary>
         [JsonPropertyName("selector")]
-        public EndClass Selector { get; set; }
+        public TextSelector Selector { get; set; }
     }
 
     /// <summary>
@@ -757,7 +758,7 @@ namespace ContentAuthenticity.Schema.Builder
     ///
     /// The start (or entire) text range.
     /// </summary>
-    public partial class EndClass
+    public partial class TextSelector
     {
         /// <summary>
         /// The end character offset or the end of the fragment if not present.
@@ -781,7 +782,7 @@ namespace ContentAuthenticity.Schema.Builder
     /// <summary>
     /// A temporal range representing a starting time to an ending time.
     /// </summary>
-    public partial class TimeClass
+    public partial class Time
     {
         /// <summary>
         /// The end time or the end of the asset if not present.
@@ -806,13 +807,13 @@ namespace ContentAuthenticity.Schema.Builder
     /// <summary>
     /// A description of the source for assertion data
     /// </summary>
-    public partial class DataSourceClass
+    public partial class DataSource
     {
         /// <summary>
         /// A list of [`Actor`]s associated with this source.
         /// </summary>
         [JsonPropertyName("actors")]
-        public ActorElement[]? Actors { get; set; }
+        public Actor[]? Actors { get; set; }
 
         /// <summary>
         /// A human-readable string giving details about the source of the assertion data.
@@ -830,13 +831,13 @@ namespace ContentAuthenticity.Schema.Builder
     /// <summary>
     /// Identifies a person responsible for an action.
     /// </summary>
-    public partial class ActorElement
+    public partial class Actor
     {
         /// <summary>
         /// List of references to W3C Verifiable Credentials.
         /// </summary>
         [JsonPropertyName("credentials")]
-        public ReferenceElement[]? Credentials { get; set; }
+        public HashedUri[]? Credentials { get; set; }
 
         /// <summary>
         /// An identifier for a human actor, used when the "type" is `humanEntry.identified`.
@@ -853,7 +854,7 @@ namespace ContentAuthenticity.Schema.Builder
     ///
     /// Specification](https://spec.c2pa.org/specifications/specifications/2.3/specs/C2PA_Specification.html#_uri_references).
     /// </summary>
-    public partial class ReferenceElement
+    public partial class HashedUri
     {
         /// <summary>
         /// A string identifying the cryptographic hash algorithm used to compute
@@ -866,6 +867,7 @@ namespace ContentAuthenticity.Schema.Builder
         /// Byte string containing the hash value
         /// </summary>
         [JsonPropertyName("hash")]
+        [JsonConverter(typeof(DecodeArrayConverter))]
         public long[] Hash { get; set; }
 
         /// <summary>
@@ -881,7 +883,7 @@ namespace ContentAuthenticity.Schema.Builder
     /// See [C2PA Specification - Review
     /// Ratings](https://spec.c2pa.org/specifications/specifications/2.3/specs/C2PA_Specification.html#_review_ratings).
     /// </summary>
-    public partial class ReviewRatingElement
+    public partial class ReviewRating
     {
         [JsonPropertyName("code")]
         public string? Code { get; set; }
@@ -890,6 +892,7 @@ namespace ContentAuthenticity.Schema.Builder
         public string Explanation { get; set; }
 
         [JsonPropertyName("value")]
+        [JsonConverter(typeof(MinMaxValueCheckConverter))]
         public long Value { get; set; }
     }
 
@@ -900,7 +903,7 @@ namespace ContentAuthenticity.Schema.Builder
     /// deltas.
     /// It is normal for there to be many
     /// </summary>
-    public partial class ValidationResultsClass
+    public partial class ValidationResults
     {
         /// <summary>
         /// Validation status codes for the ingredient's active manifest. Present if ingredient is a
@@ -908,7 +911,7 @@ namespace ContentAuthenticity.Schema.Builder
         /// asset. Not present if the ingredient is not a C2PA asset.
         /// </summary>
         [JsonPropertyName("activeManifest")]
-        public ActiveManifestClass? ActiveManifest { get; set; }
+        public StatusCodes? ActiveManifest { get; set; }
 
         /// <summary>
         /// List of any changes/deltas between the current and previous validation results for each
@@ -916,7 +919,7 @@ namespace ContentAuthenticity.Schema.Builder
         /// manifest. Present if the the ingredient is a C2PA asset.
         /// </summary>
         [JsonPropertyName("ingredientDeltas")]
-        public IngredientDeltaElement[]? IngredientDeltas { get; set; }
+        public IngredientDeltaValidationResult[]? IngredientDeltas { get; set; }
 
         /// <summary>
         /// The version of the specification against which the validation was performed (SemVer
@@ -950,25 +953,25 @@ namespace ContentAuthenticity.Schema.Builder
     ///
     /// Validation results for the ingredient's active manifest
     /// </summary>
-    public partial class ActiveManifestClass
+    public partial class StatusCodes
     {
         /// <summary>
         /// An array of validation failure codes. May be empty.
         /// </summary>
         [JsonPropertyName("failure")]
-        public ValidationStatusElement[] Failure { get; set; }
+        public ValidationStatus[] Failure { get; set; }
 
         /// <summary>
         /// An array of validation informational codes. May be empty.
         /// </summary>
         [JsonPropertyName("informational")]
-        public ValidationStatusElement[] Informational { get; set; }
+        public ValidationStatus[] Informational { get; set; }
 
         /// <summary>
         /// An array of validation success codes. May be empty.
         /// </summary>
         [JsonPropertyName("success")]
-        public ValidationStatusElement[] Success { get; set; }
+        public ValidationStatus[] Success { get; set; }
     }
 
     /// <summary>
@@ -978,7 +981,7 @@ namespace ContentAuthenticity.Schema.Builder
     /// See [Existing Manifests - C2PA Technical
     /// Specification](https://spec.c2pa.org/specifications/specifications/2.3/specs/C2PA_Specification.html#_existing_manifests).
     /// </summary>
-    public partial class ValidationStatusElement
+    public partial class ValidationStatus
     {
         [JsonPropertyName("code")]
         public string Code { get; set; }
@@ -997,7 +1000,7 @@ namespace ContentAuthenticity.Schema.Builder
     /// Represents any changes or deltas between the current and previous validation results for
     /// an ingredient's manifest.
     /// </summary>
-    public partial class IngredientDeltaElement
+    public partial class IngredientDeltaValidationResult
     {
         /// <summary>
         /// JUMBF URI reference to the ingredient assertion
@@ -1009,13 +1012,13 @@ namespace ContentAuthenticity.Schema.Builder
         /// Validation results for the ingredient's active manifest
         /// </summary>
         [JsonPropertyName("validationDeltas")]
-        public ActiveManifestClass ValidationDeltas { get; set; }
+        public StatusCodes ValidationDeltas { get; set; }
     }
 
     /// <summary>
     /// Assertions in C2PA can be stored in several formats
     /// </summary>
-    public enum KindEnum { Binary, Cbor, Json, Uri };
+    public enum ManifestAssertionKind { Cbor, Json, Binary, Uri };
 
     /// <summary>
     /// The type of shape.
@@ -1028,7 +1031,7 @@ namespace ContentAuthenticity.Schema.Builder
     ///
     /// A polygon.
     /// </summary>
-    public enum ShapeType { Circle, Polygon, Rectangle };
+    public enum ShapeType { Rectangle, Circle, Polygon };
 
     /// <summary>
     /// The type of unit for the shape range.
@@ -1039,7 +1042,7 @@ namespace ContentAuthenticity.Schema.Builder
     ///
     /// Use percentage.
     /// </summary>
-    public enum Unit { Percent, Pixel };
+    public enum UnitType { Pixel, Percent };
 
     /// <summary>
     /// The type of time.
@@ -1063,7 +1066,7 @@ namespace ContentAuthenticity.Schema.Builder
     ///
     /// A range identified by a specific identifier and value, see [`Item`] for more details.
     /// </summary>
-    public enum RegionType { Frame, Identified, Spatial, Temporal, Textual };
+    public enum RangeType { Spatial, Temporal, Frame, Textual, Identified };
 
     /// <summary>
     /// Set to `ParentOf` if this is the parent ingredient.
@@ -1079,7 +1082,7 @@ namespace ContentAuthenticity.Schema.Builder
     /// The ingredient was used as an input to a computational process to create or modify the
     /// asset.
     /// </summary>
-    public enum Relationship { ComponentOf, InputTo, ParentOf };
+    public enum Relationship { ParentOf, ComponentOf, InputTo };
 
     public partial struct Alg
     {
@@ -1093,26 +1096,26 @@ namespace ContentAuthenticity.Schema.Builder
 
     public partial class ManifestDefinition
     {
-        public static ManifestDefinition FromJson(string json) => JsonSerializer.Deserialize<ManifestDefinition>(json, ContentAuthenticity.Schema.Builder.Converter.Settings);
+        public static ManifestDefinition FromJson(string json) => global::System.Text.Json.JsonSerializer.Deserialize<ManifestDefinition>(json, ContentAuthenticity.Schema.Builder.Converter.Settings);
     }
 
-    public static class Serialize
+    public static partial class Serialize
     {
         public static string ToJson(this ManifestDefinition self) => JsonSerializer.Serialize(self, ContentAuthenticity.Schema.Builder.Converter.Settings);
     }
 
-    internal static class Converter
+    internal static partial class Converter
     {
         public static readonly JsonSerializerOptions Settings = new(JsonSerializerDefaults.General)
         {
             Converters =
             {
-                KindEnumConverter.Singleton,
+                ManifestAssertionKindConverter.Singleton,
                 AlgConverter.Singleton,
                 ShapeTypeConverter.Singleton,
-                UnitConverter.Singleton,
+                UnitTypeConverter.Singleton,
                 TimeTypeConverter.Singleton,
-                RegionTypeConverter.Singleton,
+                RangeTypeConverter.Singleton,
                 RelationshipConverter.Singleton,
                 new DateOnlyConverter(),
                 new TimeOnlyConverter(),
@@ -1121,48 +1124,48 @@ namespace ContentAuthenticity.Schema.Builder
         };
     }
 
-    internal class KindEnumConverter : JsonConverter<KindEnum>
+    internal class ManifestAssertionKindConverter : JsonConverter<ManifestAssertionKind>
     {
-        public override bool CanConvert(Type t) => t == typeof(KindEnum);
+        public override bool CanConvert(Type t) => t == typeof(ManifestAssertionKind);
 
-        public override KindEnum Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        public override ManifestAssertionKind Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             var value = reader.GetString();
             switch (value)
             {
-                case "Binary":
-                    return KindEnum.Binary;
                 case "Cbor":
-                    return KindEnum.Cbor;
+                    return ManifestAssertionKind.Cbor;
                 case "Json":
-                    return KindEnum.Json;
+                    return ManifestAssertionKind.Json;
+                case "Binary":
+                    return ManifestAssertionKind.Binary;
                 case "Uri":
-                    return KindEnum.Uri;
+                    return ManifestAssertionKind.Uri;
             }
-            throw new Exception("Cannot unmarshal type KindEnum");
+            throw new JsonException("Cannot unmarshal type ManifestAssertionKind");
         }
 
-        public override void Write(Utf8JsonWriter writer, KindEnum value, JsonSerializerOptions options)
+        public override void Write(Utf8JsonWriter writer, ManifestAssertionKind value, JsonSerializerOptions options)
         {
             switch (value)
             {
-                case KindEnum.Binary:
-                    JsonSerializer.Serialize(writer, "Binary", options);
-                    return;
-                case KindEnum.Cbor:
+                case ManifestAssertionKind.Cbor:
                     JsonSerializer.Serialize(writer, "Cbor", options);
                     return;
-                case KindEnum.Json:
+                case ManifestAssertionKind.Json:
                     JsonSerializer.Serialize(writer, "Json", options);
                     return;
-                case KindEnum.Uri:
+                case ManifestAssertionKind.Binary:
+                    JsonSerializer.Serialize(writer, "Binary", options);
+                    return;
+                case ManifestAssertionKind.Uri:
                     JsonSerializer.Serialize(writer, "Uri", options);
                     return;
             }
-            throw new Exception("Cannot marshal type KindEnum");
+            throw new NotSupportedException("Cannot marshal type ManifestAssertionKind");
         }
 
-        public static readonly KindEnumConverter Singleton = new KindEnumConverter();
+        public static readonly ManifestAssertionKindConverter Singleton = new ManifestAssertionKindConverter();
     }
 
     internal class AlgConverter : JsonConverter<Alg>
@@ -1182,7 +1185,7 @@ namespace ContentAuthenticity.Schema.Builder
                     var arrayValue = JsonSerializer.Deserialize<long[]>(ref reader, options);
                     return new Alg { IntegerArray = arrayValue };
             }
-            throw new Exception("Cannot unmarshal type Alg");
+            throw new JsonException("Cannot unmarshal type Alg");
         }
 
         public override void Write(Utf8JsonWriter writer, Alg value, JsonSerializerOptions options)
@@ -1199,13 +1202,74 @@ namespace ContentAuthenticity.Schema.Builder
             }
             if (value.IntegerArray != null)
             {
-                JsonSerializer.Serialize(writer, value.IntegerArray, options);
+                var converter = DecodeArrayConverter.Singleton;
+                converter.Write(writer, value.IntegerArray, options);
                 return;
             }
-            throw new Exception("Cannot marshal type Alg");
+            throw new NotSupportedException("Cannot marshal type Alg");
         }
 
         public static readonly AlgConverter Singleton = new AlgConverter();
+    }
+
+    internal class DecodeArrayConverter : JsonConverter<long[]>
+    {
+        public override bool CanConvert(Type t) => t == typeof(long[]);
+
+        public override long[] Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            reader.Read();
+            var value = new List<long>();
+            while (reader.TokenType != JsonTokenType.EndArray)
+            {
+                var converter = MinMaxValueCheckConverter.Singleton;
+                var arrayItem = (long)converter.Read(ref reader, typeof(long), options);
+                value.Add(arrayItem);
+                reader.Read();
+            }
+            return value.ToArray();
+        }
+
+        public override void Write(Utf8JsonWriter writer, long[] value, JsonSerializerOptions options)
+        {
+            writer.WriteStartArray();
+            foreach (var arrayItem in value)
+            {
+                var converter = MinMaxValueCheckConverter.Singleton;
+                converter.Write(writer, arrayItem, options);
+            }
+            writer.WriteEndArray();
+            return;
+        }
+
+        public static readonly DecodeArrayConverter Singleton = new DecodeArrayConverter();
+    }
+
+    internal class MinMaxValueCheckConverter : JsonConverter<long>
+    {
+        public override bool CanConvert(Type t) => t == typeof(long);
+
+        public override long Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetInt64();
+            if (value >= 0 && value <= 255)
+            {
+                return value;
+            }
+            throw new JsonException("Cannot unmarshal type long");
+        }
+
+        public override void Write(Utf8JsonWriter writer, long value, JsonSerializerOptions options)
+        {
+            if (value >= 0 && value <= 255)
+            {
+                JsonSerializer.Serialize(writer, value, options);
+                return;
+            }
+            throw new NotSupportedException("Cannot marshal type long");
+        }
+
+        public static readonly MinMaxValueCheckConverter Singleton = new MinMaxValueCheckConverter();
     }
 
     internal class ShapeTypeConverter : JsonConverter<ShapeType>
@@ -1217,68 +1281,68 @@ namespace ContentAuthenticity.Schema.Builder
             var value = reader.GetString();
             switch (value)
             {
+                case "rectangle":
+                    return ShapeType.Rectangle;
                 case "circle":
                     return ShapeType.Circle;
                 case "polygon":
                     return ShapeType.Polygon;
-                case "rectangle":
-                    return ShapeType.Rectangle;
             }
-            throw new Exception("Cannot unmarshal type ShapeType");
+            throw new JsonException("Cannot unmarshal type ShapeType");
         }
 
         public override void Write(Utf8JsonWriter writer, ShapeType value, JsonSerializerOptions options)
         {
             switch (value)
             {
+                case ShapeType.Rectangle:
+                    JsonSerializer.Serialize(writer, "rectangle", options);
+                    return;
                 case ShapeType.Circle:
                     JsonSerializer.Serialize(writer, "circle", options);
                     return;
                 case ShapeType.Polygon:
                     JsonSerializer.Serialize(writer, "polygon", options);
                     return;
-                case ShapeType.Rectangle:
-                    JsonSerializer.Serialize(writer, "rectangle", options);
-                    return;
             }
-            throw new Exception("Cannot marshal type ShapeType");
+            throw new NotSupportedException("Cannot marshal type ShapeType");
         }
 
         public static readonly ShapeTypeConverter Singleton = new ShapeTypeConverter();
     }
 
-    internal class UnitConverter : JsonConverter<Unit>
+    internal class UnitTypeConverter : JsonConverter<UnitType>
     {
-        public override bool CanConvert(Type t) => t == typeof(Unit);
+        public override bool CanConvert(Type t) => t == typeof(UnitType);
 
-        public override Unit Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        public override UnitType Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             var value = reader.GetString();
             switch (value)
             {
-                case "percent":
-                    return Unit.Percent;
                 case "pixel":
-                    return Unit.Pixel;
+                    return UnitType.Pixel;
+                case "percent":
+                    return UnitType.Percent;
             }
-            throw new Exception("Cannot unmarshal type Unit");
+            throw new JsonException("Cannot unmarshal type UnitType");
         }
 
-        public override void Write(Utf8JsonWriter writer, Unit value, JsonSerializerOptions options)
+        public override void Write(Utf8JsonWriter writer, UnitType value, JsonSerializerOptions options)
         {
             switch (value)
             {
-                case Unit.Percent:
-                    JsonSerializer.Serialize(writer, "percent", options);
-                    return;
-                case Unit.Pixel:
+                case UnitType.Pixel:
                     JsonSerializer.Serialize(writer, "pixel", options);
                     return;
+                case UnitType.Percent:
+                    JsonSerializer.Serialize(writer, "percent", options);
+                    return;
             }
-            throw new Exception("Cannot marshal type Unit");
+            throw new NotSupportedException("Cannot marshal type UnitType");
         }
 
-        public static readonly UnitConverter Singleton = new UnitConverter();
+        public static readonly UnitTypeConverter Singleton = new UnitTypeConverter();
     }
 
     internal class TimeTypeConverter : JsonConverter<TimeType>
@@ -1292,7 +1356,7 @@ namespace ContentAuthenticity.Schema.Builder
             {
                 return TimeType.Npt;
             }
-            throw new Exception("Cannot unmarshal type TimeType");
+            throw new JsonException("Cannot unmarshal type TimeType");
         }
 
         public override void Write(Utf8JsonWriter writer, TimeType value, JsonSerializerOptions options)
@@ -1302,59 +1366,59 @@ namespace ContentAuthenticity.Schema.Builder
                 JsonSerializer.Serialize(writer, "npt", options);
                 return;
             }
-            throw new Exception("Cannot marshal type TimeType");
+            throw new NotSupportedException("Cannot marshal type TimeType");
         }
 
         public static readonly TimeTypeConverter Singleton = new TimeTypeConverter();
     }
 
-    internal class RegionTypeConverter : JsonConverter<RegionType>
+    internal class RangeTypeConverter : JsonConverter<RangeType>
     {
-        public override bool CanConvert(Type t) => t == typeof(RegionType);
+        public override bool CanConvert(Type t) => t == typeof(RangeType);
 
-        public override RegionType Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        public override RangeType Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             var value = reader.GetString();
             switch (value)
             {
-                case "frame":
-                    return RegionType.Frame;
-                case "identified":
-                    return RegionType.Identified;
                 case "spatial":
-                    return RegionType.Spatial;
+                    return RangeType.Spatial;
                 case "temporal":
-                    return RegionType.Temporal;
+                    return RangeType.Temporal;
+                case "frame":
+                    return RangeType.Frame;
                 case "textual":
-                    return RegionType.Textual;
+                    return RangeType.Textual;
+                case "identified":
+                    return RangeType.Identified;
             }
-            throw new Exception("Cannot unmarshal type RegionType");
+            throw new JsonException("Cannot unmarshal type RangeType");
         }
 
-        public override void Write(Utf8JsonWriter writer, RegionType value, JsonSerializerOptions options)
+        public override void Write(Utf8JsonWriter writer, RangeType value, JsonSerializerOptions options)
         {
             switch (value)
             {
-                case RegionType.Frame:
-                    JsonSerializer.Serialize(writer, "frame", options);
-                    return;
-                case RegionType.Identified:
-                    JsonSerializer.Serialize(writer, "identified", options);
-                    return;
-                case RegionType.Spatial:
+                case RangeType.Spatial:
                     JsonSerializer.Serialize(writer, "spatial", options);
                     return;
-                case RegionType.Temporal:
+                case RangeType.Temporal:
                     JsonSerializer.Serialize(writer, "temporal", options);
                     return;
-                case RegionType.Textual:
+                case RangeType.Frame:
+                    JsonSerializer.Serialize(writer, "frame", options);
+                    return;
+                case RangeType.Textual:
                     JsonSerializer.Serialize(writer, "textual", options);
                     return;
+                case RangeType.Identified:
+                    JsonSerializer.Serialize(writer, "identified", options);
+                    return;
             }
-            throw new Exception("Cannot marshal type RegionType");
+            throw new NotSupportedException("Cannot marshal type RangeType");
         }
 
-        public static readonly RegionTypeConverter Singleton = new RegionTypeConverter();
+        public static readonly RangeTypeConverter Singleton = new RangeTypeConverter();
     }
 
     internal class RelationshipConverter : JsonConverter<Relationship>
@@ -1366,31 +1430,31 @@ namespace ContentAuthenticity.Schema.Builder
             var value = reader.GetString();
             switch (value)
             {
+                case "parentOf":
+                    return Relationship.ParentOf;
                 case "componentOf":
                     return Relationship.ComponentOf;
                 case "inputTo":
                     return Relationship.InputTo;
-                case "parentOf":
-                    return Relationship.ParentOf;
             }
-            throw new Exception("Cannot unmarshal type Relationship");
+            throw new JsonException("Cannot unmarshal type Relationship");
         }
 
         public override void Write(Utf8JsonWriter writer, Relationship value, JsonSerializerOptions options)
         {
             switch (value)
             {
+                case Relationship.ParentOf:
+                    JsonSerializer.Serialize(writer, "parentOf", options);
+                    return;
                 case Relationship.ComponentOf:
                     JsonSerializer.Serialize(writer, "componentOf", options);
                     return;
                 case Relationship.InputTo:
                     JsonSerializer.Serialize(writer, "inputTo", options);
                     return;
-                case Relationship.ParentOf:
-                    JsonSerializer.Serialize(writer, "parentOf", options);
-                    return;
             }
-            throw new Exception("Cannot marshal type Relationship");
+            throw new NotSupportedException("Cannot marshal type Relationship");
         }
 
         public static readonly RelationshipConverter Singleton = new RelationshipConverter();
@@ -1498,7 +1562,7 @@ namespace ContentAuthenticity.Schema.Builder
                 }
                 else
                 {
-                        return default(DateTimeOffset);
+                        throw new JsonException("Cannot unmarshal date-time");
                 }
         }
 

@@ -910,15 +910,15 @@ namespace ContentAuthenticity.Schema
 
     public partial class C2PaStandardAssertionsSchema
     {
-        public static C2PaStandardAssertionsSchema FromJson(string json) => JsonSerializer.Deserialize<C2PaStandardAssertionsSchema>(json, ContentAuthenticity.Schema.Converter.Settings);
+        public static C2PaStandardAssertionsSchema FromJson(string json) => global::System.Text.Json.JsonSerializer.Deserialize<C2PaStandardAssertionsSchema>(json, ContentAuthenticity.Schema.Converter.Settings);
     }
 
-    public static class Serialize
+    public static partial class Serialize
     {
         public static string ToJson(this C2PaStandardAssertionsSchema self) => JsonSerializer.Serialize(self, ContentAuthenticity.Schema.Converter.Settings);
     }
 
-    internal static class Converter
+    internal static partial class Converter
     {
         public static readonly JsonSerializerOptions Settings = new(JsonSerializerDefaults.General)
         {
@@ -1033,7 +1033,7 @@ namespace ContentAuthenticity.Schema
                 }
                 else
                 {
-                        return default(DateTimeOffset);
+                        throw new JsonException("Cannot unmarshal date-time");
                 }
         }
 

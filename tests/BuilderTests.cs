@@ -181,7 +181,7 @@ public class BuilderTests
 
     private static void AssertSignedWithTestCertificate(ManifestStore store)
     {
-        Assert.Equal(ContentAuthenticity.Schema.Reader.ValidationStateEnum.Valid, store.ValidationState);
+        Assert.Equal(ContentAuthenticity.Schema.Reader.ValidationState.Valid, store.ValidationState);
         Assert.Equal(["signingCredential.untrusted"], store.ValidationStatus!.Select(status => status.Code));
     }
 

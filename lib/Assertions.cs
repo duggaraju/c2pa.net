@@ -5,7 +5,7 @@ using System.Dynamic;
 
 namespace ContentAuthenticity;
 
-public abstract class Assertion : Schema.Builder.AssertionElement
+public abstract class Assertion : Schema.Builder.AssertionDefinition
 {
     [SetsRequiredMembers]
     protected Assertion(string label, object data)
