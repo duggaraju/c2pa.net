@@ -12,12 +12,12 @@ public static class JsonExtensions
             JsonElement root = doc.RootElement;
             string? label = root.GetProperty("label").GetString() ?? throw new JsonException("Missing label property");
             Type assertionType = GetAssertionTypeFromLabel(label);
-            return doc.Deserialize(assertionType, options) as Assertion;
+            return doc.Deserialize(options.GetTypeInfo(assertionType)) as Assertion;
         }
 
         public override void Write(Utf8JsonWriter writer, Assertion value, JsonSerializerOptions options)
         {
-            JsonSerializer.Serialize(writer, value, value.GetType(), options);
+            JsonSerializer.Serialize(writer, value, options.GetTypeInfo(value.GetType()));
         }
 
         private static Type GetAssertionTypeFromLabel(string label)
@@ -81,7 +81,7 @@ public static class JsonExtensions
     /// </summary>
     public static T FromJson<T>(this string json)
     {
-        return JsonSerializer.Deserialize<T>(json, SharedOptions.Indented) ?? throw new JsonException("Failed to deserialize JSON.");
+        return JsonSerializer.Deserialize(json, JsonTypeInfoSerializer.GetTypeInfo<T>(SharedOptions.Indented)) ?? throw new JsonException("Failed to deserialize JSON.");
     }
 
     public static Type GetAssertionTypeFromLabel(string label)
@@ -109,5 +109,5 @@ public static class JsonExtensions
     /// Safe to call concurrently, provided <paramref name="obj"/> is not modified at the same time.
     /// </summary>
     public static string ToJson<T>(this T obj, bool indented = true) =>
-        JsonSerializer.Serialize(obj, indented ? SharedOptions.Indented : SharedOptions.Compact);
+        JsonSerializer.Serialize(obj, JsonTypeInfoSerializer.GetTypeInfo<T>(indented ? SharedOptions.Indented : SharedOptions.Compact));
 }

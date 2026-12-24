@@ -36,7 +36,7 @@ This is a .NET wrapper over the [c2pa-rs](https://github.com/contentauth/c2pa-rs
 
 1. **Cargo builds the native library** (`c2pa-rs/` submodule → `c2pa_c.dll`/`.so`/`.dylib`) with `--locked`, using the committed `lib/Cargo.lock` because upstream does not track one
 2. **ClangSharp generates P/Invoke bindings** from `c2pa.h` → `lib/Bindings/*.cs`
-3. **quicktype MSBuild target** (`dotnet build lib/ContentAuthenticity.csproj -t:GenerateModels`) converts exported JSON schemas into committed `System.Text.Json` model classes
+3. **quicktype MSBuild target** (`dotnet build lib/ContentAuthenticity.csproj -t:GenerateModels`) converts exported JSON schemas into committed `System.Text.Json` model classes; `schemas/postprocess-models.mjs` then removes quicktype's reflection-based serializer calls
 4. **High-level API** (`lib/*.cs`) wraps unsafe native pointers in disposable managed classes
 
 Key design patterns:

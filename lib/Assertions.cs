@@ -64,26 +64,27 @@ public class ActionsAssertionV2 : Assertion<Schema.ActionsAssertionV2>
     }
 }
 
-public class CustomAssertion : Assertion<dynamic>
+public class CustomAssertion : Assertion<object>
 {
     [SetsRequiredMembers]
-    public CustomAssertion(string label, dynamic data) : base(label, (object)data)
+    public CustomAssertion(string label, object data) : base(label, data)
     {
     }
 
     public ExpandoObject GetDataAsExpandoObject()
     {
-        return ConvertElementToExpandoObject(Data);
+        return ConvertElementToExpandoObject((JsonElement)(object)Data);
     }
 
     private static ExpandoObject ConvertElementToExpandoObject(JsonElement element)
     {
-        dynamic dataResult = new ExpandoObject();
+        var dataResult = new ExpandoObject();
+        IDictionary<string, object?> properties = dataResult;
 
         foreach (JsonProperty property in element.EnumerateObject())
         {
             string propertyName = property.Name.Replace("@", "");
-            ((IDictionary<string, object>)dataResult)[propertyName] = property.Value.ValueKind switch
+            properties[propertyName] = property.Value.ValueKind switch
             {
                 JsonValueKind.Array => property.Value.EnumerateArray().Select(x => ConvertElementToExpandoObject(x)).ToArray(),
                 JsonValueKind.Object => ConvertElementToExpandoObject(property.Value),

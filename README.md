@@ -415,7 +415,10 @@ When you move to a newer C2PA spec or c2pa-rs release, use this workflow to refr
 dotnet build
 ```
 
-4. Regenerate all committed C# models. The project uses quicktype 26.1.0 by default:
+4. Regenerate all committed C# models. The project uses quicktype 26.1.0 by default.
+   `schemas/postprocess-models.mjs` then rewrites quicktype's reflection-based
+   serializer calls to use `JsonTypeInfo` metadata. It fails if new quicktype
+   output contains a pattern it does not handle:
 
 ```bash
 dotnet build lib/ContentAuthenticity.csproj -t:GenerateModels
