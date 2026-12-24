@@ -9,11 +9,11 @@ namespace ContentAuthenticity
     {
     }
 
-    public sealed class ClaimGeneratorInfo : Schema.Builder.ClaimGeneratorInfoElement
+    public sealed class ClaimGeneratorInfo : Schema.Builder.ClaimGeneratorInfo
     {
     }
 
-    public sealed class Ingredient : Schema.Builder.IngredientElement
+    public sealed class Ingredient : Schema.Builder.Ingredient
     {
     }
 

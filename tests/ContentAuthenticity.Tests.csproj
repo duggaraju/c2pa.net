@@ -20,11 +20,10 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Moq" />
-    <PackageReference Include="BenchmarkDotNet" />
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Remove="PackageSmoke/**/*.cs" />
+    <Compile Remove="PackageSmoke/**/*.cs;AotSmoke/**/*.cs" />
     <ProjectReference Include="..\lib\ContentAuthenticity.csproj" />
     <Content Include="..\c2pa-rs\sdk\tests\fixtures\*.*" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <Content Include="..\c2pa-rs\sdk\tests\fixtures\certs\*">
