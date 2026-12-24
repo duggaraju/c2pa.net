@@ -15,7 +15,8 @@ public class SchemaModelRoundTripTests
             "assertions": [
                 {
                     "label": "org.example.test",
-                    "data": { "value": 42 }
+                    "kind": "Json",
+                    "data": { "value": 42, "items": [1, "two", null, { "nested": true }] }
                 }
             ]
         }
@@ -28,9 +29,14 @@ public class SchemaModelRoundTripTests
                     "title": "Test image",
                     "format": "image/jpeg",
                     "label": "org.example:urn:uuid:test",
-                    "claim_version": 2
+                    "claim_version": 2,
+                    "claim_generator_info": [
+                        { "name": "array hash", "icon": { "format": "image/png", "identifier": "a.png", "hash": [1, 2, 3] } },
+                        { "name": "string hash", "icon": { "format": "image/png", "identifier": "b.png", "hash": "AQID" } }
+                    ]
                 }
-            }
+            },
+            "validation_state": "Valid"
         }
         """)]
     [InlineData(typeof(Settings), """
@@ -41,6 +47,18 @@ public class SchemaModelRoundTripTests
                 "remote_manifest_fetch": false
             }
         }
+        """)]
+    [InlineData(typeof(Settings), """
+        { "builder": { "bmff_hash_exclude_free_and_skip_boxes": false, "ignore_ingredient_errors": false, "prefer_box_hash": false, "intent": "edit" } }
+        """)]
+    [InlineData(typeof(Settings), """
+        { "builder": { "bmff_hash_exclude_free_and_skip_boxes": false, "ignore_ingredient_errors": false, "prefer_box_hash": false, "intent": { "create": "http://cv.iptc.org/newscodes/digitalsourcetype/digitalCapture" } } }
+        """)]
+    [InlineData(typeof(Assertion), """
+        { "label": "stds.schema-org.CreativeWork", "data": { "@context": "https://schema.org", "@type": "CreativeWork", "author": "Jane" } }
+        """)]
+    [InlineData(typeof(Assertion), """
+        { "label": "org.example.custom", "data": { "@context": "https://schema.org", "count": 3 } }
         """)]
     public void GeneratedModel_ShouldRoundTripJson(Type modelType, string json)
     {

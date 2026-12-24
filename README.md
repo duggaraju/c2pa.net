@@ -461,13 +461,16 @@ When you move to a newer C2PA spec or c2pa-rs release, use this workflow to refr
 dotnet build
 ```
 
-4. Regenerate all committed C# models. The project uses quicktype 27.0.0 by default:
+4. Regenerate all committed C# models. The project uses quicktype 27.0.0 by default.
+   `schemas/postprocess-models.mjs` then rewrites quicktype's reflection-based
+   serializer calls to use `JsonTypeInfo` metadata. It fails if new quicktype
+   output contains a pattern it does not handle:
 
 ```bash
 dotnet build lib/ContentAuthenticity.csproj -t:GenerateModels
 ```
 
-The generation targets are incremental: a model is regenerated only when its schema is newer than the generated file, so changing the quicktype version or flavor does nothing by itself. Add `-p:ForceGenerateModels=true` to regenerate every model regardless of timestamps (CI uses it to verify that the committed models are current).
+The generation targets are incremental: MSBuild regenerates a model when its schema or the post-processing script is newer than the generated file. Changing the quicktype version or flavor alone does not trigger regeneration. Add `-p:ForceGenerateModels=true` to regenerate every model regardless of timestamps (CI uses it to verify that the committed models are current).
 
 To regenerate C# from schemas that have already been exported, without rebuilding the Rust library:
 
