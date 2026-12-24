@@ -331,6 +331,36 @@ native library is cross-compiled against musl 1.2.5 and exercised on Alpine 3.22
 TODO: Add `linux-musl-arm64` with a matching cross-toolchain and a native ARM64
 Alpine package-consumer test. GNU/Linux ARM64 support does not imply musl ARM64 support.
 
+### Trimming and NativeAOT
+
+The library is trim- and AOT-compatible (`IsAotCompatible`). Its models use
+source-generated `System.Text.Json` metadata, so trimmed and NativeAOT
+applications need no reflection-based serialization. CI publishes and runs a
+package consumer with each mode on `linux-x64`:
+
+```bash
+dotnet publish -c Release -r linux-x64 -p:PublishTrimmed=true
+dotnet publish -c Release -r linux-x64 -p:PublishAot=true
+```
+
+The consumer reads settings, signs with a managed callback signer, reads the
+asset back and round-trips standard and custom assertions, with every trim and
+AOT warning treated as an error. NativeAOT on Linux also needs `clang` and
+`zlib1g-dev`.
+
+With reflection disabled, which is the default for trimmed and NativeAOT
+applications:
+
+- `FromJson<T>` and `ToJson<T>` support the library's model and assertion types
+  and JSON value types such as `JsonElement`, `JsonNode` and primitives. Other
+  types throw `NotSupportedException`; serialize them with your own
+  `JsonSerializerContext`.
+- `CustomAssertion` data and `object`-typed extension data must be `JsonElement`,
+  `JsonNode`, common primitives (such as `string`, `bool`, `int`, `long`,
+  `double`, `DateTimeOffset` and `byte[]`), or `object[]`, `List<object>` and
+  `Dictionary<string, object>` holding those. Pass a `JsonElement` instead of an
+  application-defined type.
+
 ## Development
 
 ### 1. Clone the Repository
@@ -418,7 +448,8 @@ dotnet build
 4. Regenerate all committed C# models. The project uses quicktype 26.1.0 by default.
    `schemas/postprocess-models.mjs` then rewrites quicktype's reflection-based
    serializer calls to use `JsonTypeInfo` metadata. It fails if new quicktype
-   output contains a pattern it does not handle:
+   output contains a pattern it does not handle. Register new root model types
+   in `lib/C2paJsonContext.cs`:
 
 ```bash
 dotnet build lib/ContentAuthenticity.csproj -t:GenerateModels
@@ -527,6 +558,15 @@ Create a nuget package for publishing.
 ```bash
 cd lib
 dotnet pack
+```
+
+To check a local package from trimmed and NativeAOT consumers on Linux x64:
+
+```bash
+dotnet build --configuration Release
+dotnet pack lib/ContentAuthenticity.csproj --configuration Release --no-build \
+  --output artifacts/packages -p:PackageVersion=0.0.0-local
+sh .github/scripts/test-aot-package.sh 0.0.0-local
 ```
 
 #### Cross-compiling musl x64 on Ubuntu

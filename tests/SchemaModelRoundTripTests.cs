@@ -62,7 +62,32 @@ public class SchemaModelRoundTripTests
         """)]
     public void GeneratedModel_ShouldRoundTripJson(Type modelType, string json)
     {
+        AssertRoundTrip(modelType, json, JsonExtensions.JsonSerializerOptions(indented: false));
+        AssertRoundTrip(modelType, json, CreateSourceGeneratedOnlyOptions());
+    }
+
+    public static TheoryData<Type> AssertionTypes() =>
+        new(typeof(Assertion).Assembly.GetTypes().Where(type => type.IsAssignableTo(typeof(Assertion)) && !type.ContainsGenericParameters));
+
+    [Theory]
+    [MemberData(nameof(AssertionTypes))]
+    public void AssertionType_ShouldHaveSourceGeneratedMetadata(Type assertionType)
+    {
+        var options = CreateSourceGeneratedOnlyOptions();
+
+        Assert.NotNull(options.TypeInfoResolver!.GetTypeInfo(assertionType, options));
+    }
+
+    // Trimmed and NativeAOT applications disable reflection, leaving only the library's source-generated metadata.
+    private static JsonSerializerOptions CreateSourceGeneratedOnlyOptions()
+    {
         var options = JsonExtensions.JsonSerializerOptions(indented: false);
+        options.TypeInfoResolver = C2paJsonContext.Resolver;
+        return options;
+    }
+
+    private static void AssertRoundTrip(Type modelType, string json, JsonSerializerOptions options)
+    {
         var model = JsonSerializer.Deserialize(json, modelType, options);
         var roundTrippedJson = JsonSerializer.Serialize(model, modelType, options);
 

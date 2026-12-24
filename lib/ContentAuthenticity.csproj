@@ -3,6 +3,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Enables the trimming and NativeAOT analyzers and marks the assembly trimmable. -->
+    <IsAotCompatible>true</IsAotCompatible>
     <Title>Content Authenticity .NET Library</Title>
     <Authors>Prakash Duggaraju</Authors>
     <Description>.NET Bindings on top of Rust c2pa-rs library.</Description>

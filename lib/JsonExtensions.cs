@@ -1,5 +1,8 @@
 ﻿// Copyright (c) All Contributors. All Rights Reserved. Licensed under the MIT License (MIT). See License.md in the repository root for more information.
 
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json.Serialization.Metadata;
+
 namespace ContentAuthenticity;
 
 public static class JsonExtensions
@@ -27,7 +30,24 @@ public static class JsonExtensions
     }
 
     /// <summary>
-    /// Creates a new, mutable copy of the options used to serialize the library's models.
+    /// Resolves the library's source-generated metadata. Other types fall back to
+    /// reflection-based metadata only where reflection-based serialization is enabled,
+    /// which trimmed and NativeAOT applications disable by default.
+    /// </summary>
+    internal static IJsonTypeInfoResolver TypeInfoResolver { get; } = CreateTypeInfoResolver();
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The reflection resolver is only created when JsonSerializer.IsReflectionEnabledByDefault is true. Trimmed and NativeAOT apps default that feature switch to false, which removes this branch.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The reflection resolver is only created when JsonSerializer.IsReflectionEnabledByDefault is true. Trimmed and NativeAOT apps default that feature switch to false, which removes this branch.")]
+    private static IJsonTypeInfoResolver CreateTypeInfoResolver()
+    {
+        return JsonSerializer.IsReflectionEnabledByDefault
+            ? JsonTypeInfoResolver.Combine(C2paJsonContext.Resolver, new DefaultJsonTypeInfoResolver())
+            : C2paJsonContext.Resolver;
+    }
+
+    /// <summary>
+    /// Creates a new, mutable copy of the options used to serialize the library's models. In trimmed
+    /// and NativeAOT applications only ContentAuthenticity model types and common JSON value types are supported.
     /// </summary>
     /// <remarks>
     /// System.Text.Json caches serialization metadata per options instance, so reuse the returned
@@ -38,6 +58,7 @@ public static class JsonExtensions
     {
         var options = new JsonSerializerOptions
         {
+            TypeInfoResolver = TypeInfoResolver,
             PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
             UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
@@ -50,8 +71,16 @@ public static class JsonExtensions
         AddConverters(options, Schema.Builder.Converter.Settings);
         AddConverters(options, Schema.Reader.Converter.Settings);
         AddConverters(options, Schema.Settings.Converter.Settings);
-        options.Converters.Add(new JsonStringEnumConverter());
+        AddReflectionEnumConverter(options);
         return options;
+    }
+
+    // Keeps enums in application types serialized as strings where reflection-based serialization is available.
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The converter is only added when JsonSerializer.IsReflectionEnabledByDefault is true. Trimmed and NativeAOT apps default that feature switch to false, which removes this branch.")]
+    private static void AddReflectionEnumConverter(JsonSerializerOptions options)
+    {
+        if (JsonSerializer.IsReflectionEnabledByDefault)
+            options.Converters.Add(new JsonStringEnumConverter());
     }
 
     private static void AddConverters(JsonSerializerOptions options, JsonSerializerOptions generatedOptions)
@@ -70,7 +99,7 @@ public static class JsonExtensions
         private static JsonSerializerOptions CreateReadOnly(bool indented)
         {
             var options = JsonSerializerOptions(indented);
-            options.MakeReadOnly(populateMissingResolver: true);
+            options.MakeReadOnly();
             return options;
         }
     }
@@ -79,6 +108,9 @@ public static class JsonExtensions
     /// Deserializes <paramref name="json"/> into a new object graph with the options returned by
     /// <see cref="JsonSerializerOptions(bool)"/>. Safe to call concurrently.
     /// </summary>
+    /// <exception cref="NotSupportedException">
+    /// <typeparamref name="T"/> is not a library model type and reflection-based serialization is disabled.
+    /// </exception>
     public static T FromJson<T>(this string json)
     {
         return JsonSerializer.Deserialize(json, JsonTypeInfoSerializer.GetTypeInfo<T>(SharedOptions.Indented)) ?? throw new JsonException("Failed to deserialize JSON.");
@@ -108,6 +140,9 @@ public static class JsonExtensions
     /// Serializes <paramref name="obj"/> with the options returned by <see cref="JsonSerializerOptions(bool)"/>.
     /// Safe to call concurrently, provided <paramref name="obj"/> is not modified at the same time.
     /// </summary>
+    /// <exception cref="NotSupportedException">
+    /// <typeparamref name="T"/> is not a library model type and reflection-based serialization is disabled.
+    /// </exception>
     public static string ToJson<T>(this T obj, bool indented = true) =>
         JsonSerializer.Serialize(obj, JsonTypeInfoSerializer.GetTypeInfo<T>(indented ? SharedOptions.Indented : SharedOptions.Compact));
 }

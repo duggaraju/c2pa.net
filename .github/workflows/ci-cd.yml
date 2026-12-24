@@ -198,6 +198,15 @@ jobs:
         run: |
           dotnet pack lib/ContentAuthenticity.csproj --configuration Release --no-build --output ./artifacts/packages --include-source -p:HostArchitectureName=${{ matrix.arch }} -p:BuildArm64=${{ matrix.build_arm64 }} -p:BuildLinuxMusl=false -p:PackageVersion=${{ needs.generate-version.outputs.build_version }}
 
+      - name: Test trimmed and NativeAOT package consumers
+        if: matrix.platform == 'linux' && matrix.arch == 'x64'
+        env:
+          PACKAGE_VERSION: ${{ needs.generate-version.outputs.build_version }}
+        run: |
+          # NativeAOT links with clang and needs the zlib headers.
+          sudo apt-get install -y clang zlib1g-dev
+          sh .github/scripts/test-aot-package.sh "$PACKAGE_VERSION"
+
       # Upload NuGet packages as artifacts
       - name: Upload NuGet packages
         if: matrix.package

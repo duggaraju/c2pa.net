@@ -7,11 +7,18 @@ namespace ContentAuthenticity;
 
 public abstract class Assertion : Schema.Builder.AssertionDefinition
 {
+    // Matches JsonSerializerOptions.Default, but resolves metadata without reflection where possible.
+    private static readonly JsonSerializerOptions DataOptions = new() { TypeInfoResolver = JsonExtensions.TypeInfoResolver };
+
+    /// <remarks>
+    /// <paramref name="data"/> is serialized by its runtime type. In trimmed and NativeAOT applications
+    /// that type must be a library model or JSON value type such as <see cref="JsonElement"/>.
+    /// </remarks>
     [SetsRequiredMembers]
     protected Assertion(string label, object data)
     {
         Label = label;
-        base.Data = JsonSerializer.SerializeToElement(data);
+        base.Data = JsonSerializer.SerializeToElement(data, JsonTypeInfoSerializer.GetTypeInfo<object>(DataOptions));
     }
 
     public static T FromJson<T>(string json) where T : Assertion
