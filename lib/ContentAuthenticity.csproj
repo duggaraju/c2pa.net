@@ -61,9 +61,9 @@
     <DeprecatedNativeApi Include="c2pa_signer_from_settings" />
     <DeprecatedNativeApi Include="c2pa_signer_free" />
     <DeprecatedNativeApi Include="c2pa_signature_free" />
-    <!-- Superseded by the managed wrappers: every context is built with ContextBuilder so it carries the progress and cancellation dispatcher. -->
-    <DeprecatedNativeApi Include="c2pa_context_new" />
-    <DeprecatedNativeApi Include="c2pa_reader_new" />
+    <!-- Not deprecated upstream, but the managed wrappers never call them: every context is built with ContextBuilder so it carries the progress and cancellation dispatcher. -->
+    <ManagedOnlyNativeApi Include="c2pa_context_new" />
+    <ManagedOnlyNativeApi Include="c2pa_reader_new" />
     <BindingsPlatform Include="win-x64">
       <CargoTarget>x86_64-pc-windows-msvc</CargoTarget>
       <NativeLibrary>c2pa_c.dll</NativeLibrary>
@@ -162,7 +162,7 @@
 
     <PropertyGroup>
       <ConfigOptions>-c latest-codegen multi-file generate-file-scoped-namespaces generate-helper-types -hf header</ConfigOptions>
-      <InteropArgsCommon>-n ContentAuthenticity.Bindings -l c2pa_c -p c2pa_ -r C2paSigningAlg=SigningAlg uint64_t=ulong char=sbyte -e @(DeprecatedNativeApi, ' ') -was "*=Internal" --without-access-specifier @(PublicNativeEnum, ' ') -wn @(PublicNativeEnum->'%(Identity)=ContentAuthenticity', ' ') -x c -a -DC2PA_DYNAMIC_LOADING=1</InteropArgsCommon>
+      <InteropArgsCommon>-n ContentAuthenticity.Bindings -l c2pa_c -p c2pa_ -r C2paSigningAlg=SigningAlg uint64_t=ulong char=sbyte -e @(DeprecatedNativeApi, ' ') @(ManagedOnlyNativeApi, ' ') -was "*=Internal" --without-access-specifier @(PublicNativeEnum, ' ') -wn @(PublicNativeEnum->'%(Identity)=ContentAuthenticity', ' ') -x c -a -DC2PA_DYNAMIC_LOADING=1</InteropArgsCommon>
     </PropertyGroup>
     <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
       <PlatformArgs>-I "`gcc -print-file-name=include`" -Wno-ignored-attributes -Wno-attributes</PlatformArgs>

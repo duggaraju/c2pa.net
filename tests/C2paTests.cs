@@ -23,13 +23,14 @@ public class C2paTests
                 "#\\[deprecated\\b[^\\]]*\\](?:\\s*#\\[[^\\]]*\\])*\\s*pub\\s+(?:unsafe\\s+)?(?:extern\\s+\"C\"\\s+)?fn\\s+(?<name>c2pa_\\w+)"))
             .Select(match => match.Groups["name"].Value)
             .ToHashSet(StringComparer.Ordinal);
-        var configuredDeprecatedExports = XDocument.Load(Path.Combine(repoRoot, "lib", "ContentAuthenticity.csproj"))
-            .Descendants("DeprecatedNativeApi")
+        var configuredExcludedExports = XDocument.Load(Path.Combine(repoRoot, "lib", "ContentAuthenticity.csproj"))
+            .Descendants()
+            .Where(element => element.Name.LocalName is "DeprecatedNativeApi" or "ManagedOnlyNativeApi")
             .Select(element => (string?)element.Attribute("Include"))
             .OfType<string>()
             .ToHashSet(StringComparer.Ordinal);
-        var deprecatedExports = sourceDeprecatedExports
-            .Union(configuredDeprecatedExports)
+        var excludedExports = sourceDeprecatedExports
+            .Union(configuredExcludedExports)
             .ToHashSet(StringComparer.Ordinal);
 
         var nativeExports = nativeSources
@@ -43,19 +44,19 @@ public class C2paTests
             .Select(method => (method.Name, Import: method.GetCustomAttribute<DllImportAttribute>()))
             .Where(binding => binding.Import != null)
             .ToArray();
-        var missingBindings = nativeExports.Except(deprecatedExports)
+        var missingBindings = nativeExports.Except(excludedExports)
             .Except(bindings.Select(binding => binding.Import!.EntryPoint))
             .Order()
             .ToArray();
         Assert.True(missingBindings.Length == 0,
             $"Regenerate bindings for new native exports: {string.Join(", ", missingBindings)}");
 
-        var deprecatedBindings = bindings
-            .Where(binding => deprecatedExports.Contains(binding.Import!.EntryPoint!))
+        var excludedBindings = bindings
+            .Where(binding => excludedExports.Contains(binding.Import!.EntryPoint!))
             .Select(binding => binding.Name)
             .ToHashSet(StringComparer.Ordinal);
-        Assert.True(deprecatedBindings.Count == 0,
-            $"Exclude deprecated native APIs from binding generation: {string.Join(", ", deprecatedBindings)}");
+        Assert.True(excludedBindings.Count == 0,
+            $"Exclude deprecated and managed-only native APIs from binding generation: {string.Join(", ", excludedBindings)}");
 
         var libraryRoot = Path.Combine(repoRoot, "lib");
         var calls = Directory.EnumerateFiles(libraryRoot, "*.cs", SearchOption.AllDirectories)
@@ -66,7 +67,7 @@ public class C2paTests
                     File.ReadAllText(path), @"\bC2paBindings\s*\.\s*(?<name>\w+)\s*\(")
                 .Select(match => (Path: Path.GetRelativePath(repoRoot, path), Name: match.Groups["name"].Value)))
             .ToArray();
-        var violations = calls.Where(call => deprecatedExports.Contains($"c2pa_{call.Name}"))
+        var violations = calls.Where(call => excludedExports.Contains($"c2pa_{call.Name}"))
             .Select(call => $"{call.Path}: {call.Name}")
             .ToArray();
 
@@ -74,7 +75,7 @@ public class C2paTests
             $"Managed wrappers call deprecated native APIs:{Environment.NewLine}{string.Join(Environment.NewLine, violations)}");
 
         var missingWrappers = bindings.Select(binding => binding.Name)
-            .Except(deprecatedBindings)
+            .Except(excludedBindings)
             .Except(calls.Select(call => call.Name))
             .Order()
             .ToArray();
