@@ -2,7 +2,7 @@
 
 using ContentAuthenticity;
 using System.Runtime.InteropServices;
-using ValidationState = ContentAuthenticity.Schema.Reader.ValidationStateEnum;
+using ValidationState = ContentAuthenticity.Schema.Reader.ValidationState;
 
 if (RuntimeInformation.RuntimeIdentifier != "linux-musl-x64")
 {

@@ -3,7 +3,7 @@
 namespace ContentAuthenticity.Tests;
 
 using System.Text.Json.Nodes;
-using ValidationState = ContentAuthenticity.Schema.Reader.ValidationStateEnum;
+using ValidationState = ContentAuthenticity.Schema.Reader.ValidationState;
 
 public class ReaderTests
 {
@@ -92,7 +92,7 @@ public class ReaderTests
         Assert.Equal("xmp:iid:22704d84-c37f-4733-a207-56c4c2e67b1a", manifest.InstanceId);
         Assert.Equal(["make_test_images/0.33.1", "c2pa-rs/0.33.1"], manifest.ClaimGeneratorInfo!.Select(info => $"{info.Name}/{info.Version}"));
         Assert.Equal(["stds.schema-org.CreativeWork", "c2pa.actions.v2"], manifest.Assertions!.Select(assertion => assertion.Label));
-        Assert.Equal(Schema.Reader.AlgEnum.Ps256, manifest.SignatureInfo!.Alg);
+        Assert.Equal(Schema.Reader.SigningAlgSchema.Ps256, manifest.SignatureInfo!.Alg);
         Assert.Equal("C2PA Test Signing Cert", manifest.SignatureInfo.Issuer);
         Assert.Equal("2024-08-06T21:53:37+00:00", manifest.SignatureInfo.Time);
     }

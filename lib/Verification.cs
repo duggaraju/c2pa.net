@@ -87,8 +87,8 @@ public sealed class VerificationResult
         TrustStatus trust,
         string? json,
         string? activeManifestLabel,
-        ValidationStateEnum? validationState,
-        ValidationResultsClass? validationResults,
+        ValidationState? validationState,
+        ValidationResults? validationResults,
         bool isEmbedded,
         Uri? remoteUrl,
         string? message)
@@ -129,7 +129,7 @@ public sealed class VerificationResult
     public string? ActiveManifestLabel { get; }
 
     /// <summary>The active manifest, parsed on first access.</summary>
-    public ManifestValue? ActiveManifest =>
+    public Manifest? ActiveManifest =>
         ActiveManifestLabel is { } label && Store?.Manifests?.TryGetValue(label, out var manifest) == true ? manifest : null;
 
     /// <summary>The full manifest store, parsed on first access.</summary>
@@ -139,22 +139,22 @@ public sealed class VerificationResult
     public string? Json { get; }
 
     /// <summary>The validation state reported by the SDK.</summary>
-    public ValidationStateEnum? ValidationState { get; }
+    public ValidationState? ValidationState { get; }
 
     /// <summary>The validation results reported by the SDK.</summary>
-    public ValidationResultsClass? ValidationResults { get; }
+    public ValidationResults? ValidationResults { get; }
 
     /// <summary>Success codes for the active manifest.</summary>
-    public IReadOnlyList<ValidationStatusElement> Successes { get; }
+    public IReadOnlyList<ValidationStatus> Successes { get; }
 
     /// <summary>Informational codes for the active manifest.</summary>
-    public IReadOnlyList<ValidationStatusElement> Informational { get; }
+    public IReadOnlyList<ValidationStatus> Informational { get; }
 
     /// <summary>Failure codes for the active manifest.</summary>
-    public IReadOnlyList<ValidationStatusElement> Failures { get; }
+    public IReadOnlyList<ValidationStatus> Failures { get; }
 
     /// <summary>Validation deltas for ingredients of the active manifest.</summary>
-    public IReadOnlyList<IngredientDeltaElement> IngredientDeltas { get; }
+    public IReadOnlyList<IngredientDeltaValidationResult> IngredientDeltas { get; }
 
     /// <summary><see langword="true"/> when the manifest is embedded in the asset.</summary>
     public bool IsEmbedded { get; }
@@ -172,14 +172,14 @@ public sealed class VerificationResult
     internal static VerificationResult FromJson(string json, bool isEmbedded, Uri? remoteUrl)
     {
         string? label;
-        ValidationStateEnum? state;
-        ValidationResultsClass? results;
+        ValidationState? state;
+        ValidationResults? results;
         using (var document = JsonDocument.Parse(json))
         {
             var root = document.RootElement;
             label = TryGetProperty(root, "active_manifest", JsonValueKind.String)?.GetString();
-            state = TryGetProperty(root, "validation_state", JsonValueKind.String)?.Deserialize<ValidationStateEnum>(ValidationOptions);
-            results = TryGetProperty(root, "validation_results", JsonValueKind.Object)?.Deserialize<ValidationResultsClass>(ValidationOptions);
+            state = TryGetProperty(root, "validation_state", JsonValueKind.String)?.Deserialize<ValidationState>(ValidationOptions);
+            results = TryGetProperty(root, "validation_results", JsonValueKind.Object)?.Deserialize<ValidationResults>(ValidationOptions);
         }
 
         var activeManifest = results?.ActiveManifest;
@@ -193,7 +193,7 @@ public sealed class VerificationResult
         var claimValidated = successes.Concat(informational).Concat(failures).Any(s => !IsCawgCode(s.Code));
         var integrity = !claimValidated || state == null
             ? IntegrityStatus.NotChecked
-            : state is ValidationStateEnum.Valid or ValidationStateEnum.Trusted
+            : state is Schema.Reader.ValidationState.Valid or Schema.Reader.ValidationState.Trusted
                 ? IntegrityStatus.Valid
                 : IntegrityStatus.Invalid;
 
@@ -207,7 +207,7 @@ public sealed class VerificationResult
         {
             IntegrityStatus.NotChecked => VerificationStatus.NotVerified,
             IntegrityStatus.Invalid => VerificationStatus.Invalid,
-            _ when trust == TrustStatus.Trusted && state == ValidationStateEnum.Trusted => VerificationStatus.Trusted,
+            _ when trust == TrustStatus.Trusted && state == Schema.Reader.ValidationState.Trusted => VerificationStatus.Trusted,
             _ => VerificationStatus.Valid,
         };
 

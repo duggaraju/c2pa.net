@@ -460,7 +460,7 @@ When you move to a newer C2PA spec or c2pa-rs release, use this workflow to refr
 dotnet build
 ```
 
-4. Regenerate all committed C# models. The project uses quicktype 26.0.0 by default:
+4. Regenerate all committed C# models. The project uses quicktype 27.0.0 by default:
 
 ```bash
 dotnet build lib/ContentAuthenticity.csproj -t:GenerateModels
@@ -475,8 +475,10 @@ dotnet build lib/ContentAuthenticity.csproj -t:GenerateSchemaModels
 To test another quicktype release explicitly:
 
 ```bash
-dotnet build lib/ContentAuthenticity.csproj -t:GenerateModels -p:QuicktypeVersion=26.0.0
+dotnet build lib/ContentAuthenticity.csproj -t:GenerateModels -p:QuicktypeVersion=<version>
 ```
+
+The C# flavor is pinned with `QuicktypeCSharpVersion` (`8`), so a new quicktype default can't change the output. quicktype 27 defaults to C# 15 records with `required` members, and `System.Text.Json` rejects JSON that lacks a required member. Pass `-p:QuicktypeCSharpVersion=<version>` to compare another flavor.
 
 5. Validate and inspect changes:
 
