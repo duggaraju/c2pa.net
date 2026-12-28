@@ -96,8 +96,8 @@ public class SettingsTests
         Assert.NotNull(settings);
         Assert.NotNull(settings.Trust);
         Assert.Collection(settings.Trust.Anchors!,
-            anchor => Assert.Equal(Schema.Settings.TrustKind.Manifest, anchor.TrustKind),
-            anchor => Assert.Equal(Schema.Settings.TrustKind.Cawg, anchor.TrustKind));
+            anchor => Assert.Equal(Schema.Settings.TrustListKind.Manifest, anchor.TrustKind),
+            anchor => Assert.Equal(Schema.Settings.TrustListKind.Cawg, anchor.TrustKind));
         Assert.True(settings.Verify!.VerifyAfterReading);
         Assert.True(settings.Verify.VerifyAfterSign);
         Assert.True(settings.Verify.VerifyTrust);

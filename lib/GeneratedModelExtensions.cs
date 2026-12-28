@@ -2,7 +2,7 @@
 
 namespace ContentAuthenticity.Schema.Builder
 {
-    public partial class ClaimGeneratorInfoElement
+    public partial class ClaimGeneratorInfo
     {
         [JsonExtensionData]
         public Dictionary<string, JsonElement>? AdditionalProperties { get; set; }
@@ -11,7 +11,7 @@ namespace ContentAuthenticity.Schema.Builder
 
 namespace ContentAuthenticity.Schema.Reader
 {
-    public partial class ClaimGeneratorInfoElement
+    public partial class ClaimGeneratorInfo
     {
         [JsonExtensionData]
         public Dictionary<string, JsonElement>? AdditionalProperties { get; set; }

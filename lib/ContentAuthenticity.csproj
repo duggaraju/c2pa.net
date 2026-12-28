@@ -11,7 +11,9 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/duggaraju/c2pa.net</RepositoryUrl>
     <BindingsFolder>Bindings</BindingsFolder>
-    <QuicktypeVersion Condition="'$(QuicktypeVersion)' == ''">26.0.0</QuicktypeVersion>
+    <QuicktypeVersion Condition="'$(QuicktypeVersion)' == ''">27.0.0</QuicktypeVersion>
+    <!-- quicktype 27 defaults to C# 15 records with required members, and System.Text.Json rejects JSON that lacks a required member. Version 8 keeps mutable classes and lenient deserialization. -->
+    <QuicktypeCSharpVersion Condition="'$(QuicktypeCSharpVersion)' == ''">8</QuicktypeCSharpVersion>
     <BuildArm64 Condition="'$(BuildArm64)' == ''">false</BuildArm64>
     <!-- Default to the architecture of the running build so nested builds (e.g. BenchmarkDotNet) match the process; set explicitly to cross-compile. -->
     <HostArchitectureName Condition="'$(HostArchitectureName)' == ''">$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())</HostArchitectureName>
@@ -217,13 +219,13 @@
 
   <Target Name="GenerateSchemaModels" DependsOnTargets="GenerateSchema" Inputs="%(SchemaFile.FullPath)" Outputs="$(MSBuildProjectDirectory)/Schema/%(SchemaFile.GeneratedFile)">
     <MakeDir Directories="$(MSBuildProjectDirectory)/Schema" />
-    <Exec Command="npx --yes quicktype@$(QuicktypeVersion) --src-lang schema --lang csharp --framework SystemTextJson --namespace ContentAuthenticity.Schema.%(SchemaFile.Namespace) --top-level $([System.IO.Path]::GetFileNameWithoutExtension(%(SchemaFile.Filename))) --out &quot;$(MSBuildProjectDirectory)/Schema/%(SchemaFile.GeneratedFile)&quot; &quot;%(SchemaFile.FullPath)&quot;" />
+    <Exec Command="npx --yes quicktype@$(QuicktypeVersion) --src-lang schema --lang csharp --csharp-version $(QuicktypeCSharpVersion) --framework SystemTextJson --namespace ContentAuthenticity.Schema.%(SchemaFile.Namespace) --top-level $([System.IO.Path]::GetFileNameWithoutExtension(%(SchemaFile.Filename))) --out &quot;$(MSBuildProjectDirectory)/Schema/%(SchemaFile.GeneratedFile)&quot; &quot;%(SchemaFile.FullPath)&quot;" />
     <Message Text="Generated schema models with quicktype $(QuicktypeVersion)" Importance="high" />
   </Target>
 
   <Target Name="GenerateStandardAssertionModels" Inputs="$(MSBuildProjectDirectory)/../schemas/c2pa-standard-assertions.schema.json" Outputs="$(MSBuildProjectDirectory)/Schema/StandardAssertions.cs">
     <MakeDir Directories="$(MSBuildProjectDirectory)/Schema" />
-    <Exec Command="npx --yes quicktype@$(QuicktypeVersion) --src-lang schema --lang csharp --framework SystemTextJson --namespace ContentAuthenticity.Schema --top-level C2PaStandardAssertionsSchema --out &quot;$(MSBuildProjectDirectory)/Schema/StandardAssertions.cs&quot; &quot;$(MSBuildProjectDirectory)/../schemas/c2pa-standard-assertions.schema.json&quot;" />
+    <Exec Command="npx --yes quicktype@$(QuicktypeVersion) --src-lang schema --lang csharp --csharp-version $(QuicktypeCSharpVersion) --framework SystemTextJson --namespace ContentAuthenticity.Schema --top-level C2PaStandardAssertionsSchema --out &quot;$(MSBuildProjectDirectory)/Schema/StandardAssertions.cs&quot; &quot;$(MSBuildProjectDirectory)/../schemas/c2pa-standard-assertions.schema.json&quot;" />
     <Message Text="Generated standard assertion models with quicktype $(QuicktypeVersion)" Importance="high" />
   </Target>
 

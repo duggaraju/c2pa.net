@@ -66,7 +66,7 @@ public class VerificationTests
         Assert.Equal(VerificationStatus.Trusted, result.Status);
         Assert.Equal(IntegrityStatus.Valid, result.Integrity);
         Assert.Equal(TrustStatus.Trusted, result.Trust);
-        Assert.Equal(ValidationStateEnum.Trusted, result.ValidationState);
+        Assert.Equal(ValidationState.Trusted, result.ValidationState);
         Assert.Empty(result.Failures);
     }
 
@@ -96,7 +96,7 @@ public class VerificationTests
         Assert.Equal(IntegrityStatus.NotChecked, result.Integrity);
         Assert.Equal(TrustStatus.NotChecked, result.Trust);
         Assert.True(result.HasManifest);
-        Assert.Equal(ValidationStateEnum.Invalid, result.ValidationState);
+        Assert.Equal(ValidationState.Invalid, result.ValidationState);
     }
 
     [Fact]
