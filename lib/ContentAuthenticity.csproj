@@ -231,6 +231,8 @@
 
   <Target Name="PrepareGenerateModels" Condition="'$(ForceGenerateModels)' == 'true'">
     <Delete Files="@(SchemaFile)" />
+    <!-- GenerateStandardAssertionModels only depends on a committed schema, so mark it as changed to force regeneration. -->
+    <Touch Files="$(MSBuildProjectDirectory)/../schemas/c2pa-standard-assertions.schema.json" />
   </Target>
 
   <Target Name="GenerateModels" DependsOnTargets="PrepareGenerateModels;GenerateSchemaModels;GenerateStandardAssertionModels" />
