@@ -355,8 +355,9 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
-        with:
-          submodules: recursive
+
+      - name: Fetch package smoke fixtures
+        run: bash .github/scripts/fetch-smoke-fixtures.sh
 
       - name: Download Linux x64 package
         uses: actions/download-artifact@v8
