@@ -70,6 +70,47 @@ jobs:
             }
             core.setOutput('version', version);
 
+  # Linux and macOS share the LP64 C ABI, and current ClangSharp runtimes do not support Intel macOS, so macOS reuses these
+  # bindings. A metadata-only cargo check writes the header, which lets macOS start without waiting for the full platform matrix.
+  generate-bindings:
+    name: Generate Bindings
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Setup Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          cache: true
+
+      - name: Install system dependencies (Ubuntu)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm-18 clang-18
+
+      - name: Restore dependencies
+        run: dotnet restore lib/ContentAuthenticity.csproj && dotnet tool restore
+
+      - name: Generate bindings
+        run: dotnet msbuild lib/ContentAuthenticity.csproj -t:GenerateBindings -p:Configuration=Release -p:HeaderOnly=true -nodeReuse:false
+
+      - name: Upload generated bindings
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-bindings
+          retention-days: 1
+          path: lib/Bindings/*.cs
+          if-no-files-found: error
+
   # Build matrix for different platforms
   build-and-test:
     name: Build and Test
@@ -156,16 +197,6 @@ jobs:
         run: |
           dotnet build -m --configuration Release --no-restore --verbosity normal /p:HostArchitectureName=${{ matrix.arch }} /p:BuildArm64=${{ matrix.build_arm64 }} /p:BuildLinuxMusl=false
 
-      # Linux and macOS use the same LP64 C ABI. Current ClangSharp runtimes do not support Intel macOS.
-      - name: Upload generated bindings for macOS
-        if: matrix.platform == 'linux' && matrix.arch == 'x64'
-        uses: actions/upload-artifact@v7
-        with:
-          name: macos-bindings
-          retention-days: 1
-          path: lib/Bindings/*.cs
-          if-no-files-found: error
-
       - name: Verify generated schema models are current
         if: matrix.platform == 'linux' && matrix.arch == 'x64'
         run: |
@@ -214,7 +245,7 @@ jobs:
 
   build-macos:
     name: Build and Test macOS (${{ matrix.arch }})
-    needs: [build-and-test, generate-version]
+    needs: [generate-bindings, generate-version]
     runs-on: ${{ matrix.arch == 'x64' && 'macos-15-intel' || 'macos-latest' }}
     strategy:
       fail-fast: false

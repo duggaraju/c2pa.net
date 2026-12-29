@@ -553,9 +553,13 @@ The x64 tests run on Intel; native Apple Silicon tests run only when the
 Pull requests and releases do not require a macOS ARM64 runner.
 
 Current ClangSharp native packages do not support Intel macOS. CI generates
-bindings on Linux x64 (the same LP64 C ABI) and transfers them to the macOS
-jobs. For an Intel macOS build, download the `macos-bindings` artifact from
-the **same commit**, extract it into `lib/Bindings`, then run:
+bindings on Linux x64 (the same LP64 C ABI) in a separate `Generate Bindings`
+job and transfers them to the macOS job, so macOS starts without waiting for
+the Windows and Linux builds. That job runs
+`dotnet msbuild lib/ContentAuthenticity.csproj -t:GenerateBindings -p:HeaderOnly=true`,
+which runs a metadata-only `cargo check` to write `c2pa.h` instead of building
+the native library. For an Intel macOS build, download the `macos-bindings`
+artifact from the **same commit**, extract it into `lib/Bindings`, then run:
 
 ```bash
 rustup target add aarch64-apple-darwin
