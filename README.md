@@ -547,10 +547,11 @@ dotnet pack
 
 #### Cross-compiling macOS ARM64 on Intel macOS
 
-CI uses `macos-15-intel` to build and package both `osx-x64` and `osx-arm64`.
-The x64 tests run on Intel; native Apple Silicon tests run only when the
-`test_macos_arm64` input is enabled in a manual CI/CD workflow dispatch.
-Pull requests and releases do not require a macOS ARM64 runner.
+CI uses `macos-15-intel` to build and package both `osx-x64` and `osx-arm64`,
+one architecture per job so the two Rust builds run in parallel. The x64 tests
+run on Intel; native Apple Silicon tests run only when the `test_macos_arm64`
+input is enabled in a manual CI/CD workflow dispatch. Pull requests and
+releases do not require a macOS ARM64 runner.
 
 Current ClangSharp native packages do not support Intel macOS. CI generates
 bindings on Linux x64 (the same LP64 C ABI) in a separate `Generate Bindings`
@@ -559,7 +560,9 @@ the Windows and Linux builds. That job runs
 `dotnet msbuild lib/ContentAuthenticity.csproj -t:GenerateBindings -p:HeaderOnly=true`,
 which runs a metadata-only `cargo check` to write `c2pa.h` instead of building
 the native library. For an Intel macOS build, download the `macos-bindings`
-artifact from the **same commit**, extract it into `lib/Bindings`, then run:
+artifact from the **same commit**, extract it into `lib/Bindings`, then run the
+following to build, test and package `osx-x64` and cross-compile `osx-arm64` in
+one build (CI builds the two in separate jobs instead):
 
 ```bash
 rustup target add aarch64-apple-darwin
@@ -569,6 +572,9 @@ dotnet test --configuration Release --no-build
 dotnet pack lib/ContentAuthenticity.csproj --configuration Release --no-build \
   -p:SkipBindingGeneration=true -p:BuildArm64=true
 ```
+
+To build only the ARM64 library on Intel, as the CI `arm64-cross` job does, set
+`-p:HostArchitectureName=arm64` instead of `-p:BuildArm64=true`.
 
 Keep Xcode command-line tools installed for Apple's SDK and cross-linker.
 The ARM64 library is cross-compiled, not executed on Intel.
