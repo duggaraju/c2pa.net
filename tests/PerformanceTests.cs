@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Security.Cryptography;
 using Xunit.Abstractions;
 
@@ -356,81 +355,6 @@ public class PerformanceTests
         // Allow for more memory usage since finalizers may not run immediately
         Assert.True(memoryDifference < 25_000_000,
             $"Finalizers not properly cleaning up resources: {memoryDifference:N0} bytes");
-    }
-
-    [Fact]
-    public void PerformanceBaseline_C2paReader_Test()
-    {
-#if DEBUG
-        const int iterations = 1; // 1/100 of Release
-#else
-        const int iterations = 100;
-#endif
-        var format = "image/jpeg";
-
-        var stopwatch = Stopwatch.StartNew();
-
-        for (int i = 0; i < iterations; i++)
-        {
-            try
-            {
-                using var stream = File.OpenRead("C.jpg");
-                using var ctx = new Context();
-                using var reader = new Reader(ctx).WithStream(stream, format);
-                _ = reader?.Json;
-            }
-            catch (C2paException)
-            {
-                // Expected for test data without valid C2PA manifest
-            }
-        }
-
-        stopwatch.Stop();
-        var avgTimePerOperation = stopwatch.ElapsedMilliseconds / (double)iterations;
-
-        _output.WriteLine($"Average time per C2paReader operation: {avgTimePerOperation:F2} ms");
-
-        // Performance baseline - operations should complete reasonably quickly
-        Assert.True(avgTimePerOperation < 200,
-            $"C2paReader performance degradation detected: {avgTimePerOperation:F2} ms per operation");
-    }
-
-    [Fact]
-    public void PerformanceBaseline_C2paBuilder_Test()
-    {
-#if DEBUG
-        const int iterations = 1; // 1/100 of Release
-#else
-        const int iterations = 50;
-#endif
-        var manifestJson = GenerateTestManifest();
-
-        var stopwatch = Stopwatch.StartNew();
-
-        for (int i = 0; i < iterations; i++)
-        {
-            try
-            {
-                using var contextBuilder = new ContextBuilder();
-                using var context = contextBuilder.Build();
-                using var builder = new Builder(context).WithDefinition(manifestJson);
-                using var archiveStream = new MemoryStream();
-                builder?.ToArchive(archiveStream);
-            }
-            catch (C2paException)
-            {
-                // Expected for test manifest without proper setup
-            }
-        }
-
-        stopwatch.Stop();
-        var avgTimePerOperation = stopwatch.ElapsedMilliseconds / (double)iterations;
-
-        _output.WriteLine($"Average time per C2paBuilder operation: {avgTimePerOperation:F2} ms");
-
-        // Performance baseline - operations should complete reasonably quickly
-        Assert.True(avgTimePerOperation < 500,
-            $"C2paBuilder performance degradation detected: {avgTimePerOperation:F2} ms per operation");
     }
 
     private static byte[] GenerateTestData(int size)

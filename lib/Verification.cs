@@ -178,8 +178,8 @@ public sealed class VerificationResult
         {
             var root = document.RootElement;
             label = TryGetProperty(root, "active_manifest", JsonValueKind.String)?.GetString();
-            state = TryGetProperty(root, "validation_state", JsonValueKind.String)?.Deserialize<ValidationState>(ValidationOptions);
-            results = TryGetProperty(root, "validation_results", JsonValueKind.Object)?.Deserialize<ValidationResults>(ValidationOptions);
+            state = TryGetProperty(root, "validation_state", JsonValueKind.String)?.Deserialize(JsonTypeInfoSerializer.GetTypeInfo<ValidationState>(ValidationOptions));
+            results = TryGetProperty(root, "validation_results", JsonValueKind.Object)?.Deserialize(JsonTypeInfoSerializer.GetTypeInfo<ValidationResults>(ValidationOptions));
         }
 
         var activeManifest = results?.ActiveManifest;
