@@ -26,6 +26,7 @@ env:
   RUST_VERSION: "stable"
   RUSTFLAGS: "-A unused-imports"
   BASE_VERSION: "0.4.0"
+  EXCLUDE_BENCHMARKS: "FullyQualifiedName!~ContentAuthenticity.Tests.BenchmarkTests."
 
 jobs:
   generate-version:
@@ -207,13 +208,15 @@ jobs:
           dotnet msbuild lib/ContentAuthenticity.csproj /t:GenerateModels /p:Configuration=Release /p:ForceGenerateModels=true /nodeReuse:false
           git diff --exit-code -- lib/Schema
 
+      # Run BenchmarkDotNet once per workflow, on Linux x64.
       - name: Run tests
         if: matrix.test
         env:
           # The Linux ARM64 runner's session directory under /run/user fails VSTest's owner-only permission check after a successful run.
           VSTEST_DISABLE_ARTIFACTS_DIRECTORY_VERIFICATION: ${{ (matrix.platform == 'linux' && matrix.arch == 'arm64') && '1' || '' }}
-        run: |
+        run: >-
           dotnet test --configuration Release --no-build --verbosity normal --logger trx --collect:"XPlat Code Coverage"
+          ${{ (matrix.platform != 'linux' || matrix.arch != 'x64') && format('--filter "{0}"', env.EXCLUDE_BENCHMARKS) || '' }}
 
       - name: Upload test results
         if: always() && matrix.test
@@ -303,13 +306,12 @@ jobs:
             lipo c2pa-rs/target/x86_64-apple-darwin/release/libc2pa_c.dylib -verify_arch x86_64
           fi
 
-      # The Intel runners took 5.6 minutes on the BenchmarkDotNet and memory-leak tests (under a minute on Linux, where they
-      # still run), so the x64 leg skips them. The opt-in arm64-native leg runs the full suite.
+      # The memory-leak and timing tests alone took over two minutes on Intel macOS.
       - name: Run tests
         if: matrix.mode != 'arm64-cross'
         env:
-          TEST_FILTER: ${{ matrix.mode == 'x64' && 'FullyQualifiedName!~ContentAuthenticity.Tests.BenchmarkTests.&FullyQualifiedName!~ContentAuthenticity.Tests.PerformanceTests.' || '' }}
-        run: dotnet test --configuration Release --no-build --verbosity normal --logger trx ${TEST_FILTER:+--filter "$TEST_FILTER"}
+          TEST_FILTER: ${{ env.EXCLUDE_BENCHMARKS }}${{ matrix.mode == 'x64' && '&FullyQualifiedName!~ContentAuthenticity.Tests.PerformanceTests.' || '' }}
+        run: dotnet test --configuration Release --no-build --verbosity normal --logger trx --filter "$TEST_FILTER"
 
       - name: Upload test results
         if: always() && matrix.mode != 'arm64-cross'
