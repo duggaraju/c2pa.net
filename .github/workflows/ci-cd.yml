@@ -91,6 +91,8 @@ jobs:
         with:
           toolchain: ${{ env.RUST_VERSION }}
           cache: true
+          cache-workspaces: c2pa-rs
+          cache-key: bindings-${{ hashFiles('lib/Cargo.lock') }}
 
       - name: Install system dependencies (Ubuntu)
         run: |
@@ -161,6 +163,8 @@ jobs:
         with:
           toolchain: ${{ env.RUST_VERSION }}
           cache: true
+          cache-workspaces: c2pa-rs
+          cache-key: ${{ matrix.platform }}-${{ matrix.arch }}-${{ hashFiles('lib/Cargo.lock') }}
 
       - name: Setup Node.js
         if: matrix.platform == 'linux' && matrix.arch == 'x64'
@@ -275,6 +279,8 @@ jobs:
           toolchain: ${{ env.RUST_VERSION }}
           target: ${{ matrix.mode == 'arm64-cross' && 'aarch64-apple-darwin' || '' }}
           cache: true
+          cache-workspaces: c2pa-rs
+          cache-key: macos-${{ matrix.mode }}-${{ hashFiles('lib/Cargo.lock') }}
 
       - name: Download generated bindings
         uses: actions/download-artifact@v8
@@ -338,6 +344,8 @@ jobs:
           toolchain: ${{ env.RUST_VERSION }}
           target: x86_64-unknown-linux-musl
           cache: true
+          cache-workspaces: c2pa-rs
+          cache-key: musl-${{ hashFiles('lib/Cargo.lock') }}
 
       - name: Install musl x64 cross-toolchain
         run: |
