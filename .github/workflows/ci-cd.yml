@@ -8,6 +8,11 @@ on:
   pull_request:
     branches: [main, develop]
   workflow_dispatch:
+    inputs:
+      test_macos_arm64:
+        description: Run additional native macOS ARM64 tests
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
@@ -98,12 +103,6 @@ jobs:
             build_arm64: false
             package: true
             test: true
-          - runner: macos-latest
-            platform: macos
-            arch: arm64
-            build_arm64: false
-            package: true
-            test: true
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -149,11 +148,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y llvm-18 clang-18
 
-      - name: Install system dependencies (macOS)
-        if: matrix.platform == 'macos'
-        run: |
-          brew install llvm
-
       # Restore .NET dependencies
       - name: Restore dependencies
         run: dotnet restore /p:HostArchitectureName=${{ matrix.arch }} && dotnet tool restore
@@ -161,6 +155,16 @@ jobs:
       - name: Build solution
         run: |
           dotnet build -m --configuration Release --no-restore --verbosity normal /p:HostArchitectureName=${{ matrix.arch }} /p:BuildArm64=${{ matrix.build_arm64 }} /p:BuildLinuxMusl=false
+
+      # Linux and macOS use the same LP64 C ABI. Current ClangSharp runtimes do not support Intel macOS.
+      - name: Upload generated bindings for macOS
+        if: matrix.platform == 'linux' && matrix.arch == 'x64'
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-bindings
+          retention-days: 1
+          path: lib/Bindings/*.cs
+          if-no-files-found: error
 
       - name: Verify generated schema models are current
         if: matrix.platform == 'linux' && matrix.arch == 'x64'
@@ -207,6 +211,80 @@ jobs:
           retention-days: 1
           path: |
             artifacts/packages/*.nupkg
+
+  build-macos:
+    name: Build and Test macOS (${{ matrix.arch }})
+    needs: [build-and-test, generate-version]
+    runs-on: ${{ matrix.arch == 'x64' && 'macos-15-intel' || 'macos-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.test_macos_arm64 && '["x64", "arm64"]' || '["x64"]') }}
+    env:
+      SkipBindingGeneration: "true"
+      BuildArm64: ${{ matrix.arch == 'x64' && 'true' || 'false' }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Setup Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          target: aarch64-apple-darwin
+          cache: true
+
+      - name: Download generated bindings
+        uses: actions/download-artifact@v8
+        with:
+          name: macos-bindings
+          path: lib/Bindings
+
+      - name: Restore dependencies
+        run: dotnet restore
+
+      - name: Build solution
+        run: dotnet build -m --configuration Release --no-restore --verbosity normal
+
+      - name: Verify native library architectures
+        if: matrix.arch == 'x64'
+        run: |
+          lipo -verify_arch x86_64 c2pa-rs/target/x86_64-apple-darwin/release/libc2pa_c.dylib
+          lipo -verify_arch arm64 c2pa-rs/target/aarch64-apple-darwin/release/libc2pa_c.dylib
+
+      - name: Run tests
+        run: dotnet test --configuration Release --no-build --verbosity normal --logger trx
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-macos-${{ matrix.arch }}-Release
+          retention-days: 7
+          path: "**/TestResults/**/*.trx"
+
+      - name: Create NuGet packages
+        if: matrix.arch == 'x64'
+        run: |
+          dotnet pack lib/ContentAuthenticity.csproj --configuration Release --no-build --output ./artifacts/packages --include-source -p:PackageVersion=${{ needs.generate-version.outputs.build_version }}
+          for rid in osx-x64 osx-arm64; do
+            unzip -Z1 artifacts/packages/ContentAuthenticity.${{ needs.generate-version.outputs.build_version }}.nupkg | grep -Fx "runtimes/$rid/native/libc2pa_c.dylib"
+          done
+
+      - name: Upload NuGet packages
+        if: matrix.arch == 'x64'
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuget-packages-macos-x64
+          retention-days: 1
+          path: artifacts/packages/*.nupkg
 
   build-musl:
     name: Build musl x64
@@ -293,7 +371,7 @@ jobs:
   # Publish job that runs only on main branch pushes or releases
   publish:
     name: Publish NuGet Package
-    needs: [build-and-test, package-musl, generate-version]
+    needs: [build-and-test, build-macos, package-musl, generate-version]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
@@ -358,6 +436,7 @@ jobs:
             "runtimes/linux-x64/native/libc2pa_c.so"
             "runtimes/linux-musl-x64/native/libc2pa_c.so"
             "runtimes/linux-arm64/native/libc2pa_c.so"
+            "runtimes/osx-x64/native/libc2pa_c.dylib"
             "runtimes/osx-arm64/native/libc2pa_c.dylib"
             "runtimes/win-x64/native/c2pa_c.dll"
             "runtimes/win-arm64/native/c2pa_c.dll"

@@ -15,6 +15,7 @@
     <!-- quicktype 27 defaults to C# 15 records with required members, and System.Text.Json rejects JSON that lacks a required member. Version 8 keeps mutable classes and lenient deserialization. -->
     <QuicktypeCSharpVersion Condition="'$(QuicktypeCSharpVersion)' == ''">8</QuicktypeCSharpVersion>
     <BuildArm64 Condition="'$(BuildArm64)' == ''">false</BuildArm64>
+    <SkipBindingGeneration Condition="'$(SkipBindingGeneration)' == ''">false</SkipBindingGeneration>
     <!-- Default to the architecture of the running build so nested builds (e.g. BenchmarkDotNet) match the process; set explicitly to cross-compile. -->
     <HostArchitectureName Condition="'$(HostArchitectureName)' == ''">$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())</HostArchitectureName>
     <BuildLinuxMusl Condition="'$(BuildLinuxMusl)' == ''">false</BuildLinuxMusl>
@@ -93,7 +94,7 @@
   </ItemGroup>
 
   <!-- libclang runtime only needed for binding generation -->
-  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Linux')) or $([MSBuild]::IsOSPlatform('OSX'))">
+  <ItemGroup Condition="'$(SkipBindingGeneration)' != 'true' and ($([MSBuild]::IsOSPlatform('Linux')) or $([MSBuild]::IsOSPlatform('OSX')))">
     <PackageReference Include="libClangSharp.runtime.$(HostPlatformName)-$(HostArchitectureName)" GeneratePathProperty="true" IncludeAssets="none" />
     <PackageReference Include="libclang.runtime.$(HostPlatformName)-$(HostArchitectureName)" GeneratePathProperty="true" IncludeAssets="none" />
   </ItemGroup>
@@ -156,7 +157,7 @@
     </ItemGroup>
   </Target>
 
-  <Target Name="GenerateBindings" DependsOnTargets="Cargo" Inputs="@(NativeLibrary);$(MSBuildProjectFullPath)" Outputs="@(GeneratedFile)">
+  <Target Name="GenerateBindings" DependsOnTargets="Cargo" Condition="'$(SkipBindingGeneration)' != 'true'" Inputs="@(NativeLibrary);$(MSBuildProjectFullPath)" Outputs="@(GeneratedFile)">
     <Error Condition="!Exists('$(C2paHeaderDir)c2pa.h')" Text="Missing $(C2paHeaderDir)c2pa.h. Run 'cargo clean -p c2pa-c-ffi' in c2pa-rs and rebuild so its build script regenerates the header." />
 
     <PropertyGroup>
@@ -178,6 +179,7 @@
   </Target>
 
   <Target Name="IncludeGeneratedBindings" DependsOnTargets="Cargo;GenerateBindings" BeforeTargets="CoreCompile">
+    <Error Condition="'$(SkipBindingGeneration)' == 'true' and !Exists('$(BindingsFolder)/C2paBindings.cs')" Text="SkipBindingGeneration requires pre-generated bindings in $(BindingsFolder). Download the macos-bindings CI artifact from the same commit before building on Intel macOS." />
     <ItemGroup>
       <Compile Include="$(BindingsFolder)/*.cs" />
     </ItemGroup>

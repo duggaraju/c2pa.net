@@ -545,6 +545,30 @@ cd lib
 dotnet pack
 ```
 
+#### Cross-compiling macOS ARM64 on Intel macOS
+
+CI uses `macos-15-intel` to build and package both `osx-x64` and `osx-arm64`.
+The x64 tests run on Intel; native Apple Silicon tests run only when the
+`test_macos_arm64` input is enabled in a manual CI/CD workflow dispatch.
+Pull requests and releases do not require a macOS ARM64 runner.
+
+Current ClangSharp native packages do not support Intel macOS. CI generates
+bindings on Linux x64 (the same LP64 C ABI) and transfers them to the macOS
+jobs. For an Intel macOS build, download the `macos-bindings` artifact from
+the **same commit**, extract it into `lib/Bindings`, then run:
+
+```bash
+rustup target add aarch64-apple-darwin
+dotnet restore -p:SkipBindingGeneration=true
+dotnet build --configuration Release -p:SkipBindingGeneration=true -p:BuildArm64=true
+dotnet test --configuration Release --no-build
+dotnet pack lib/ContentAuthenticity.csproj --configuration Release --no-build \
+  -p:SkipBindingGeneration=true -p:BuildArm64=true
+```
+
+Keep Xcode command-line tools installed for Apple's SDK and cross-linker.
+The ARM64 library is cross-compiled, not executed on Intel.
+
 #### Cross-compiling musl x64 on Ubuntu
 
 `BuildLinuxMusl` defaults to `false` for local builds. The GitHub Actions Ubuntu
