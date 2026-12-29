@@ -96,10 +96,10 @@ wrapper as usual (including with `using`), and create a new one to retry.
 
 Reader and builder operations that read, verify, hash, sign or archive take
 an optional `IProgress<OperationProgress>` and `CancellationToken`. These are
-`Reader.WithFile`, `WithStream`, `WithFragment` and `WithStreamAndManifest`,
-and `Builder.Sign`, `SignEmbeddable`, `UpdateHashFromStream`,
-`AddIngredient`, `AddIngredientFromArchive`, `WithArchive`, `ToArchive` and
-`WriteIngredientToArchive`:
+`Reader.Verify`, `Reader.WithFile`, `WithStream`, `WithFragment` and
+`WithStreamAndManifest`, and `Builder.Sign`, `SignEmbeddable`,
+`UpdateHashFromStream`, `AddIngredient`, `AddIngredientFromArchive`,
+`WithArchive`, `ToArchive` and `WriteIngredientToArchive`:
 
 ```csharp
 using ContentAuthenticity;
@@ -289,7 +289,10 @@ without a manifest returns `VerificationStatus.Unsigned` instead of throwing.
 Unparseable or unsupported assets and failed or empty remote-manifest fetches
 throw `C2paException`, and the path overload throws the usual `System.IO`
 exceptions (such as `FileNotFoundException`) when the file can't be opened, so
-these are never mistaken for unsigned content.
+these are never mistaken for unsigned content. Pass `progress` and
+`cancellationToken` to report progress or to stop a slow verification, such as
+one waiting on a remote manifest. Canceling throws `OperationCanceledException`;
+see [Progress and cancellation](#progress-and-cancellation).
 
 ```csharp
 using ContentAuthenticity;

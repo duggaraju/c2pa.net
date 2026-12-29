@@ -332,6 +332,91 @@ public class CancellationTests
         }
     }
 
+    [Fact]
+    public void Verify_ReportsProgressAndReturnsResult()
+    {
+        var reports = new List<OperationProgress>();
+        using var context = new Context();
+
+        var result = Reader.Verify(context, Fixture("C.jpg"), progress: new SyncProgress<OperationProgress>(reports.Add));
+
+        Assert.True(result.HasManifest);
+        Assert.Equal(
+            [C2paProgressPhase.Reading, C2paProgressPhase.VerifyingManifest, C2paProgressPhase.VerifyingSignature, C2paProgressPhase.VerifyingAssetHash],
+            reports.Select(report => report.Phase).Distinct());
+    }
+
+    [Fact]
+    public void Verify_PreCanceledToken_ThrowsBeforeOpeningTheFile()
+    {
+        var reports = 0;
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        using var context = new Context();
+
+        var exception = Assert.Throws<OperationCanceledException>(() =>
+            Reader.Verify(context, Fixture("C.jpg"), progress: new SyncProgress<OperationProgress>(_ => reports++), cancellationToken: cts.Token));
+        var missing = Assert.Throws<OperationCanceledException>(() =>
+            Reader.Verify(context, Fixture("does-not-exist.jpg"), cancellationToken: cts.Token));
+
+        Assert.Equal(cts.Token, exception.CancellationToken);
+        Assert.Equal(cts.Token, missing.CancellationToken);
+        Assert.Equal(0, reports);
+        Assert.True(Reader.Verify(context, Fixture("C.jpg")).HasManifest);
+    }
+
+    [Fact]
+    public void Verify_CanceledMidOperation_ThrowsInsteadOfReturningAResult()
+    {
+        using var cts = new CancellationTokenSource();
+        using var context = new Context();
+        var progress = new SyncProgress<OperationProgress>(report =>
+        {
+            if (report.Phase == C2paProgressPhase.VerifyingSignature)
+                cts.Cancel();
+        });
+
+        var exception = Assert.Throws<OperationCanceledException>(() =>
+            Reader.Verify(context, Fixture("C.jpg"), progress: progress, cancellationToken: cts.Token));
+
+        Assert.Equal(cts.Token, exception.CancellationToken);
+        Assert.False(context.IsCancellationRequested);
+        Assert.True(Reader.Verify(context, Fixture("C.jpg")).HasManifest);
+    }
+
+    [Fact]
+    public void Verify_ContextCancel_ThrowsOperationCanceled()
+    {
+        using var context = new Context();
+
+        var exception = Assert.Throws<OperationCanceledException>(() =>
+            Reader.Verify(context, Fixture("C.jpg"), progress: new SyncProgress<OperationProgress>(_ => context.Cancel())));
+
+        Assert.False(exception.CancellationToken.CanBeCanceled);
+        Assert.True(context.IsCancellationRequested);
+        Assert.Throws<OperationCanceledException>(() => Reader.Verify(context, Fixture("C.jpg")));
+    }
+
+    // Fetching the remote manifest is where verification can wait on the network, and it must not be reported as a remote error.
+    [Fact]
+    public void Verify_ResolverCanCancel_ThrowsInsteadOfReportingRemoteFailure()
+    {
+        using var cts = new CancellationTokenSource();
+        var resolver = new StubResolver(token =>
+        {
+            cts.Cancel();
+            token.ThrowIfCancellationRequested();
+            return new HttpResolverResponse { Status = 500 };
+        });
+        using var context = BuildContext(resolver);
+
+        var exception = Assert.Throws<OperationCanceledException>(() =>
+            Reader.Verify(context, Fixture("cloud.jpg"), cancellationToken: cts.Token));
+
+        Assert.Equal(cts.Token, exception.CancellationToken);
+        Assert.Equal(cts.Token, resolver.Token);
+    }
+
     private static Context BuildContext(IHttpResolver resolver)
     {
         using var builder = new ContextBuilder();
