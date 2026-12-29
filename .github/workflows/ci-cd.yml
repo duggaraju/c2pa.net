@@ -303,9 +303,13 @@ jobs:
             lipo c2pa-rs/target/x86_64-apple-darwin/release/libc2pa_c.dylib -verify_arch x86_64
           fi
 
+      # The Intel runners took 5.6 minutes on the BenchmarkDotNet and memory-leak tests (under a minute on Linux, where they
+      # still run), so the x64 leg skips them. The opt-in arm64-native leg runs the full suite.
       - name: Run tests
         if: matrix.mode != 'arm64-cross'
-        run: dotnet test --configuration Release --no-build --verbosity normal --logger trx
+        env:
+          TEST_FILTER: ${{ matrix.mode == 'x64' && 'FullyQualifiedName!~ContentAuthenticity.Tests.BenchmarkTests.&FullyQualifiedName!~ContentAuthenticity.Tests.PerformanceTests.' || '' }}
+        run: dotnet test --configuration Release --no-build --verbosity normal --logger trx ${TEST_FILTER:+--filter "$TEST_FILTER"}
 
       - name: Upload test results
         if: always() && matrix.mode != 'arm64-cross'

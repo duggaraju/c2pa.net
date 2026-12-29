@@ -549,9 +549,12 @@ dotnet pack
 
 CI uses `macos-15-intel` to build and package both `osx-x64` and `osx-arm64`,
 one architecture per job so the two Rust builds run in parallel. The x64 tests
-run on Intel; native Apple Silicon tests run only when the `test_macos_arm64`
-input is enabled in a manual CI/CD workflow dispatch. Pull requests and
-releases do not require a macOS ARM64 runner.
+run on Intel, except the BenchmarkDotNet and memory-leak tests
+(`BenchmarkTests` and `PerformanceTests`), which are several times slower
+there and still run on Windows and Linux. Native Apple Silicon tests, including
+those, run only when the `test_macos_arm64` input is enabled in a manual CI/CD
+workflow dispatch. Pull requests and releases do not require a macOS ARM64
+runner.
 
 Current ClangSharp native packages do not support Intel macOS. CI generates
 bindings on Linux x64 (the same LP64 C ABI) in a separate `Generate Bindings`
