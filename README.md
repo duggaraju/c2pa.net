@@ -466,6 +466,8 @@ dotnet build
 dotnet build lib/ContentAuthenticity.csproj -t:GenerateModels
 ```
 
+The generation targets are incremental: a model is regenerated only when its schema is newer than the generated file, so changing the quicktype version or flavor does nothing by itself. Add `-p:ForceGenerateModels=true` to regenerate every model regardless of timestamps (CI uses it to verify that the committed models are current).
+
 To regenerate C# from schemas that have already been exported, without rebuilding the Rust library:
 
 ```bash
@@ -475,10 +477,10 @@ dotnet build lib/ContentAuthenticity.csproj -t:GenerateSchemaModels
 To test another quicktype release explicitly:
 
 ```bash
-dotnet build lib/ContentAuthenticity.csproj -t:GenerateModels -p:QuicktypeVersion=<version>
+dotnet build lib/ContentAuthenticity.csproj -t:GenerateModels -p:ForceGenerateModels=true -p:QuicktypeVersion=<version>
 ```
 
-The C# flavor is pinned with `QuicktypeCSharpVersion` (`8`), so a new quicktype default can't change the output. quicktype 27 defaults to C# 15 records with `required` members, and `System.Text.Json` rejects JSON that lacks a required member. Pass `-p:QuicktypeCSharpVersion=<version>` to compare another flavor.
+The C# flavor is pinned with `QuicktypeCSharpVersion` (`8`), so a new quicktype default can't change the output. quicktype 27 defaults to C# 15 records with `required` members, and `System.Text.Json` rejects JSON that lacks a required member. Pass `-p:QuicktypeCSharpVersion=<version>` (with `-p:ForceGenerateModels=true`) to compare another flavor.
 
 5. Validate and inspect changes:
 
