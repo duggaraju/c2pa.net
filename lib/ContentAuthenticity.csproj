@@ -16,6 +16,8 @@
     <QuicktypeCSharpVersion Condition="'$(QuicktypeCSharpVersion)' == ''">8</QuicktypeCSharpVersion>
     <BuildArm64 Condition="'$(BuildArm64)' == ''">false</BuildArm64>
     <SkipBindingGeneration Condition="'$(SkipBindingGeneration)' == ''">false</SkipBindingGeneration>
+    <!-- Generate bindings from a metadata-only cargo check instead of building the native library; only used to produce bindings for hosts without ClangSharp support. -->
+    <HeaderOnly Condition="'$(HeaderOnly)' == ''">false</HeaderOnly>
     <!-- Default to the architecture of the running build so nested builds (e.g. BenchmarkDotNet) match the process; set explicitly to cross-compile. -->
     <HostArchitectureName Condition="'$(HostArchitectureName)' == ''">$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())</HostArchitectureName>
     <BuildLinuxMusl Condition="'$(BuildLinuxMusl)' == ''">false</BuildLinuxMusl>
@@ -157,7 +159,7 @@
     </ItemGroup>
   </Target>
 
-  <Target Name="GenerateBindings" DependsOnTargets="Cargo" Condition="'$(SkipBindingGeneration)' != 'true'" Inputs="@(NativeLibrary);$(MSBuildProjectFullPath)" Outputs="@(GeneratedFile)">
+  <Target Name="GenerateBindings" DependsOnTargets="Cargo;CargoHeader" Condition="'$(SkipBindingGeneration)' != 'true'" Inputs="@(NativeLibrary);$(MSBuildProjectFullPath)" Outputs="@(GeneratedFile)">
     <Error Condition="!Exists('$(C2paHeaderDir)c2pa.h')" Text="Missing $(C2paHeaderDir)c2pa.h. Run 'cargo clean -p c2pa-c-ffi' in c2pa-rs and rebuild so its build script regenerates the header." />
 
     <PropertyGroup>
@@ -179,7 +181,7 @@
   </Target>
 
   <Target Name="IncludeGeneratedBindings" DependsOnTargets="Cargo;GenerateBindings" BeforeTargets="CoreCompile">
-    <Error Condition="'$(SkipBindingGeneration)' == 'true' and !Exists('$(BindingsFolder)/C2paBindings.cs')" Text="SkipBindingGeneration requires pre-generated bindings in $(BindingsFolder). Download the macos-bindings CI artifact from the same commit before building on Intel macOS." />
+    <Error Condition="'$(SkipBindingGeneration)' == 'true' and !Exists('$(BindingsFolder)/C2paBindings.cs')" Text="SkipBindingGeneration requires pre-generated bindings in $(BindingsFolder). Download the macos-bindings CI artifact from the same commit before building on Intel macOS, or generate them on Linux with -t:GenerateBindings -p:HeaderOnly=true." />
     <ItemGroup>
       <Compile Include="$(BindingsFolder)/*.cs" />
     </ItemGroup>
@@ -195,7 +197,15 @@
     <Copy SourceFiles="$(MSBuildThisFileDirectory)../c2pa-rs/Cargo.lock" DestinationFiles="$(CargoLockFile)" />
   </Target>
 
-  <Target Name="Cargo" DependsOnTargets="ComputeHostArchitecture;RestoreCargoLockFile" Outputs="@(NativeLibrary)" Inputs="../c2pa-rs/c2pa_c_ffi/Cargo.toml;$(CargoLockFile)">
+  <!-- The c2pa-c-ffi build script writes c2pa.h during a check, so the header is identical to a full build's without code generation or linking. -->
+  <Target Name="CargoHeader" Condition="'$(HeaderOnly)' == 'true'" DependsOnTargets="ComputeHostArchitecture;RestoreCargoLockFile">
+    <PropertyGroup>
+      <CargoArgs Condition="'$(Configuration)' == 'Release'">--release</CargoArgs>
+    </PropertyGroup>
+    <Exec Command="cargo check $(CargoArgs) --locked --no-default-features --features rust_native_crypto,http,add_thumbnails --target @(PrimaryHostArchitecture->'%(CargoTarget)') -p c2pa-c-ffi" EnvironmentVariables="C2PA_HEADER_DIR=$(C2paHeaderDir)" WorkingDirectory="$(MSBuildThisFileDirectory)../c2pa-rs/" />
+  </Target>
+
+  <Target Name="Cargo" Condition="'$(HeaderOnly)' != 'true'" DependsOnTargets="ComputeHostArchitecture;RestoreCargoLockFile" Outputs="@(NativeLibrary)" Inputs="../c2pa-rs/c2pa_c_ffi/Cargo.toml;$(CargoLockFile)">
     <Message Text="Building native c2pa_c library for host architectures: @(HostArchitecture->'%(Identity) ')" Importance="high" />
     <PropertyGroup>
       <CargoArgs Condition="'$(Configuration)' == 'Release'">--release</CargoArgs>
