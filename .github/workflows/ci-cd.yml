@@ -243,22 +243,26 @@ jobs:
           path: |
             artifacts/packages/*.nupkg
 
+  # Both macOS legs run on Intel runners so ordinary runs never need an ARM64 macOS runner, and each compiles one Rust target
+  # in parallel (building both on one 4-CPU runner took 19 minutes). arm64-cross is built and packaged but not run; arm64-native
+  # builds and tests natively on Apple Silicon and runs only when requested on a manual dispatch.
   build-macos:
-    name: Build and Test macOS (${{ matrix.arch }})
+    name: Build and Test macOS (${{ matrix.mode }})
     needs: [generate-bindings, generate-version]
-    runs-on: ${{ matrix.arch == 'x64' && 'macos-15-intel' || 'macos-latest' }}
+    runs-on: ${{ matrix.mode == 'arm64-native' && 'macos-latest' || 'macos-15-intel' }}
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(inputs.test_macos_arm64 && '["x64", "arm64"]' || '["x64"]') }}
+        mode: ${{ fromJSON(inputs.test_macos_arm64 && '["x64", "arm64-cross", "arm64-native"]' || '["x64", "arm64-cross"]') }}
     env:
       SkipBindingGeneration: "true"
-      BuildArm64: ${{ matrix.arch == 'x64' && 'true' || 'false' }}
+      HostArchitectureName: ${{ startsWith(matrix.mode, 'arm64') && 'arm64' || 'x64' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
           submodules: recursive
+          fetch-depth: 0
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
@@ -269,7 +273,7 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           toolchain: ${{ env.RUST_VERSION }}
-          target: aarch64-apple-darwin
+          target: ${{ matrix.mode == 'arm64-cross' && 'aarch64-apple-darwin' || '' }}
           cache: true
 
       - name: Download generated bindings
@@ -284,36 +288,38 @@ jobs:
       - name: Build solution
         run: dotnet build -m --configuration Release --no-restore --verbosity normal
 
-      - name: Verify native library architectures
-        if: matrix.arch == 'x64'
+      - name: Verify native library architecture
+        if: matrix.mode != 'arm64-native'
         run: |
-          lipo -verify_arch x86_64 c2pa-rs/target/x86_64-apple-darwin/release/libc2pa_c.dylib
-          lipo -verify_arch arm64 c2pa-rs/target/aarch64-apple-darwin/release/libc2pa_c.dylib
+          if [ "$HostArchitectureName" = "arm64" ]; then
+            lipo -verify_arch arm64 c2pa-rs/target/aarch64-apple-darwin/release/libc2pa_c.dylib
+          else
+            lipo -verify_arch x86_64 c2pa-rs/target/x86_64-apple-darwin/release/libc2pa_c.dylib
+          fi
 
       - name: Run tests
+        if: matrix.mode != 'arm64-cross'
         run: dotnet test --configuration Release --no-build --verbosity normal --logger trx
 
       - name: Upload test results
-        if: always()
+        if: always() && matrix.mode != 'arm64-cross'
         uses: actions/upload-artifact@v7
         with:
-          name: test-results-macos-${{ matrix.arch }}-Release
+          name: test-results-macos-${{ matrix.mode }}-Release
           retention-days: 7
           path: "**/TestResults/**/*.trx"
 
       - name: Create NuGet packages
-        if: matrix.arch == 'x64'
+        if: matrix.mode != 'arm64-native'
         run: |
           dotnet pack lib/ContentAuthenticity.csproj --configuration Release --no-build --output ./artifacts/packages --include-source -p:PackageVersion=${{ needs.generate-version.outputs.build_version }}
-          for rid in osx-x64 osx-arm64; do
-            unzip -Z1 artifacts/packages/ContentAuthenticity.${{ needs.generate-version.outputs.build_version }}.nupkg | grep -Fx "runtimes/$rid/native/libc2pa_c.dylib"
-          done
+          unzip -Z1 artifacts/packages/ContentAuthenticity.${{ needs.generate-version.outputs.build_version }}.nupkg | grep -Fx "runtimes/osx-$HostArchitectureName/native/libc2pa_c.dylib"
 
       - name: Upload NuGet packages
-        if: matrix.arch == 'x64'
+        if: matrix.mode != 'arm64-native'
         uses: actions/upload-artifact@v7
         with:
-          name: nuget-packages-macos-x64
+          name: nuget-packages-macos-${{ env.HostArchitectureName }}
           retention-days: 1
           path: artifacts/packages/*.nupkg
 
