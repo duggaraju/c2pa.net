@@ -238,15 +238,23 @@ public sealed partial class Reader
     /// <param name="context">The context whose settings, such as trust anchors, control verification.</param>
     /// <param name="path">The file to verify.</param>
     /// <param name="format">The media type. If null, it is inferred from the file extension.</param>
+    /// <param name="progress">Receives progress reports on the calling thread while the asset is read and verified.</param>
+    /// <param name="cancellationToken">Cancels verification.</param>
     /// <returns>The verification result. An asset without a manifest returns <see cref="VerificationStatus.Unsigned"/>.</returns>
     /// <exception cref="IOException">The file could not be opened, for example <see cref="FileNotFoundException"/>.</exception>
     /// <exception cref="UnauthorizedAccessException">The file could not be opened because access was denied.</exception>
     /// <exception cref="C2paException">The asset could not be parsed, its format is not supported, or a remote manifest could not be resolved.</exception>
-    public static VerificationResult Verify(Context context, string path, string? format = null)
+    /// <exception cref="OperationCanceledException">
+    /// Verification was canceled by <paramref name="cancellationToken"/> or <see cref="Context.Cancel"/>. A token canceled
+    /// before the call starts throws before the file is opened.
+    /// </exception>
+    public static VerificationResult Verify(Context context, string path, string? format = null, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull((object)context, nameof(context));
         ArgumentNullException.ThrowIfNull(path);
+        Operation.ThrowIfCanceled(context.State, cancellationToken);
         using var stream = File.OpenRead(path);
-        return Verify(context, stream, format ?? path.GetMimeType());
+        return Verify(context, stream, format ?? path.GetMimeType(), progress, cancellationToken);
     }
 
     /// <summary>
@@ -255,9 +263,12 @@ public sealed partial class Reader
     /// <param name="context">The context whose settings, such as trust anchors, control verification.</param>
     /// <param name="stream">The asset to verify. It must be readable and seekable, and is not disposed.</param>
     /// <param name="format">The media type of the asset, for example <c>image/jpeg</c>.</param>
+    /// <param name="progress">Receives progress reports on the calling thread while the asset is read and verified.</param>
+    /// <param name="cancellationToken">Cancels verification.</param>
     /// <returns>The verification result. An asset without a manifest returns <see cref="VerificationStatus.Unsigned"/>.</returns>
     /// <exception cref="C2paException">The asset could not be read or parsed, its format is not supported, or a remote manifest could not be resolved.</exception>
-    public static VerificationResult Verify(Context context, Stream stream, string format)
+    /// <exception cref="OperationCanceledException">Verification was canceled by <paramref name="cancellationToken"/> or <see cref="Context.Cancel"/>.</exception>
+    public static VerificationResult Verify(Context context, Stream stream, string format, IProgress<OperationProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull((object)context, nameof(context));
         ArgumentNullException.ThrowIfNull(stream);
@@ -267,11 +278,11 @@ public sealed partial class Reader
         using var reader = new Reader(context);
         try
         {
-            reader.WithStream(stream, format);
+            reader.WithStream(stream, format, progress, cancellationToken);
         }
         catch (C2paException ex) when (IsNoManifest(ex))
         {
-            ThrowIfRemoteManifestWasEmpty(stream, start, format);
+            ThrowIfRemoteManifestWasEmpty(stream, start, format, cancellationToken);
             return VerificationResult.Unsigned(ex.Message);
         }
         return reader.GetVerificationResult();
@@ -289,7 +300,7 @@ public sealed partial class Reader
 
     // The SDK reports an empty remote manifest response as "no JUMBF data found". Reading again with remote
     // fetching disabled distinguishes that from an asset that has no manifest at all.
-    private static void ThrowIfRemoteManifestWasEmpty(Stream stream, long start, string format)
+    private static void ThrowIfRemoteManifestWasEmpty(Stream stream, long start, string format, CancellationToken cancellationToken)
     {
         using var contextBuilder = new ContextBuilder();
         contextBuilder.SetSettings("""{"verify":{"remote_manifest_fetch":false}}""");
@@ -298,7 +309,7 @@ public sealed partial class Reader
         stream.Position = start;
         try
         {
-            reader.WithStream(stream, format);
+            reader.WithStream(stream, format, cancellationToken: cancellationToken);
         }
         catch (C2paException ex) when (ex.Type.TrimEnd(':') == "Remote")
         {

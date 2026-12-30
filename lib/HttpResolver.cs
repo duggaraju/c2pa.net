@@ -4,9 +4,16 @@ namespace ContentAuthenticity;
 /// <summary>
 /// Resolves HTTP requests issued by the underlying c2pa library.
 /// </summary>
+/// <remarks>
+/// Requests are made synchronously on the thread running the operation, such as fetching a remote manifest
+/// while reading or a timestamp or OCSP response while signing.
+/// </remarks>
 public interface IHttpResolver
 {
-    HttpResolverResponse Resolve(HttpResolverRequest request);
+    /// <summary>Sends <paramref name="request"/> and returns its response.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="cancellationToken">The cancellation token of the operation that issued the request.</param>
+    HttpResolverResponse Resolve(HttpResolverRequest request, CancellationToken cancellationToken);
 }
 
 public sealed class HttpResolverRequest
@@ -58,15 +65,15 @@ public sealed class HttpResolver : IHttpResolver, IDisposable
         this.ownsClient = ownsClient;
     }
 
-    public HttpResolverResponse Resolve(HttpResolverRequest request)
+    public HttpResolverResponse Resolve(HttpResolverRequest request, CancellationToken cancellationToken)
     {
         using var message = BuildRequest(request);
-        using var result = httpClient.Send(message, HttpCompletionOption.ResponseContentRead);
+        using var result = httpClient.Send(message, HttpCompletionOption.ResponseContentRead, cancellationToken);
 
         byte[] bodyBytes;
         using (var ms = new MemoryStream())
         {
-            result.Content.CopyTo(ms, context: null, cancellationToken: default);
+            result.Content.CopyTo(ms, context: null, cancellationToken: cancellationToken);
             bodyBytes = ms.ToArray();
         }
 
@@ -162,7 +169,8 @@ internal sealed unsafe class C2paHttpResolver : IDisposable
                 return -1;
 
             var resolverRequest = BuildRequest(request);
-            var resolverResponse = self.resolver.Resolve(resolverRequest);
+            Operation.ThrowIfCurrentCanceled();
+            var resolverResponse = self.resolver.Resolve(resolverRequest, Operation.CurrentToken);
 
             response->status = resolverResponse.Status;
             response->body_len = (nuint)resolverResponse.Body.Length;

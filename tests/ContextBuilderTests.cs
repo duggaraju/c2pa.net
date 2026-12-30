@@ -9,23 +9,18 @@ namespace ContentAuthenticity.Tests;
 public class ContextBuilderTests
 {
     [Fact]
-    public void Build_TransfersSavedHandlesToContext()
+    public void Build_TransfersSavedHandlesAndProgressDispatcherToContext()
     {
         using var builder = new ContextBuilder();
-        Func<C2paProgressPhase, uint, uint, int> callback = (_, _, _) => 1;
         using var signerImpl = new TestSigner();
         using var signer = new Signer(signerImpl);
         using var resolver = new HttpResolver(new HttpClient());
 
         builder.SetSigner(signer);
-        builder.SetProgressCallback(callback);
         builder.SetHttpResolver(resolver);
 
         var builderHandlesBeforeBuild = GetHandles(builder);
-        Assert.Equal(3, builderHandlesBeforeBuild.Count);
-        Assert.Contains(builderHandlesBeforeBuild, handle => handle.IsAllocated && ReferenceEquals(handle.Target, callback));
-        Assert.Contains(builderHandlesBeforeBuild, handle => handle.IsAllocated && ReferenceEquals(handle.Target, signerImpl));
-        Assert.Contains(builderHandlesBeforeBuild, IsResolverHandle);
+        Assert.Equal(2, builderHandlesBeforeBuild.Count);
 
         using var context = builder.Build();
 
@@ -34,42 +29,35 @@ public class ContextBuilderTests
 
         var contextHandles = GetHandles(context);
         Assert.Equal(3, contextHandles.Count);
-        Assert.Contains(contextHandles, handle => handle.IsAllocated && ReferenceEquals(handle.Target, callback));
         Assert.Contains(contextHandles, handle => handle.IsAllocated && ReferenceEquals(handle.Target, signerImpl));
         Assert.Contains(contextHandles, IsResolverHandle);
+        Assert.Contains(contextHandles, handle => handle.IsAllocated && handle.Target is ContextState);
     }
 
     [Fact]
-    public void SetProgressCallback_CallbackRemainsAliveAfterBuilderIsDisposed()
+    public void ProgressDispatcher_RemainsAliveAfterBuilderIsDisposed()
     {
-        var callbackCount = 0;
+        var progressCalls = 0;
         var inputPath = Path.Combine(AppContext.BaseDirectory, "basic-signed.pdf");
         Assert.True(File.Exists(inputPath), $"Missing test fixture: {inputPath}");
 
         using var builder = new ContextBuilder();
-        builder.SetProgressCallback((_, _, _) =>
-        {
-            Interlocked.Increment(ref callbackCount);
-            return 1;
-        });
-
         using var context = builder.Build();
         builder.Dispose();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
 
-        var builderHandlesAfterDispose = GetHandles(builder);
-        Assert.Empty(builderHandlesAfterDispose);
-
-        var contextHandlesBeforeRead = GetHandles(context);
-        Assert.Contains(contextHandlesBeforeRead, handle => handle.IsAllocated);
+        Assert.Empty(GetHandles(builder));
+        Assert.Contains(GetHandles(context), handle => handle.IsAllocated && handle.Target is ContextState);
 
         var exception = Record.Exception(() =>
         {
-            using var reader = new Reader(context).WithFile(inputPath);
+            using var reader = new Reader(context).WithFile(inputPath, progress: new SyncProgress<OperationProgress>(_ => progressCalls++));
             _ = reader.Json;
         });
 
         Assert.True(exception == null || exception is C2paException);
-        Assert.True(Volatile.Read(ref callbackCount) > 0);
+        Assert.True(progressCalls > 0);
     }
 
     [Fact]
